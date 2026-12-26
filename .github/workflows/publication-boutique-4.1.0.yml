@@ -1,0 +1,55 @@
+name: Publication Boutique 4.1.0
+on:
+  push:
+    branches: ['codex/publication-v4.1.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/catalogue' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '78f166bfb161961bfb96d727eb689f3dc3026459'
+          persist-credentials: false
+      - name: Préparer le paquet et vérifier les 612 fichiers testés
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "78f166bfb161961bfb96d727eb689f3dc3026459"
+          test "$(git rev-parse HEAD^{tree})" = "7c50345f60897a557fcee211b73af3c4199d6307"
+          test "$(jq -r .version module.json)" = "4.1.0"
+          test "$(jq -r .id module.json)" = "last-horizon-catalogue"
+          git archive --format=zip --prefix=last-horizon-catalogue/ -o last-horizon-catalogue.zip HEAD README.md module.json app data fonts icons icons2d icons3d scripts styles templates ':(exclude)app/catalogue.html'
+          unzip -tq last-horizon-catalogue.zip
+          unzip -q last-horizon-catalogue.zip -d "$RUNNER_TEMP/paquet"
+          mod="$RUNNER_TEMP/paquet/last-horizon-catalogue"
+          cmp module.json "$mod/module.json"
+          test "$(find "$mod" -type f | wc -l)" -eq 612
+          digest="$(cd "$mod" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          test "$digest" = "d66790a2697d7467d9d3739744732acd83bf906d45b0e380fa889d576ead695a"
+          sha256sum module.json last-horizon-catalogue.zip
+      - name: Publier la mise à jour pour Foundry et Forge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/catalogue/git/ref/heads/main --jq .object.sha)" = "78f166bfb161961bfb96d727eb689f3dc3026459"
+          test "$(gh api repos/blendbastien/catalogue/releases/latest --jq .tag_name)" = "v3.15.0"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Boutique du Système
+
+          - La vitrine présente six articles par page et met un objet en avant. Les détails et le catalogue complet restent accessibles à la demande.
+          - Le MJ peut créer un modèle dans **Objets → Boutique** et le modifier depuis Foundry. Les anciennes offres conservent leur stock, leur prix et leurs remises lors de la conversion.
+          - Les achats donnent au personnage son propre exemplaire. Un MJ doit être connecté pour valider la transaction.
+          - La recherche et les changements de sélection limitent les nouveaux calculs et les chargements d’images.
+
+          **Installation** · Foundry VTT 13 et Manhwa Sheet. Sauvegardez le monde avant la mise à jour. Pour quitter la branche d’essai 4.1.0, réinstallez le module avec le [manifeste officiel](https://github.com/blendbastien/catalogue/releases/latest/download/module.json). La 3.15.0 ne lit pas les nouvelles offres liées.
+
+          Les tests ont été exécutés dans Chromium avec les services Foundry simulés. Le fonctionnement en partie sur Forge reste à confirmer.
+          NOTES
+          gh release create v4.1.0 module.json last-horizon-catalogue.zip --target 78f166bfb161961bfb96d727eb689f3dc3026459 --title "Boutique du Système 4.1.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view v4.1.0 --json tagName,isDraft,assets,url
