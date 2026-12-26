@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="-240 -240 480 480" fill="none">
+ <defs>
+  <linearGradient id="light" x1="0" x2="95%" y1="0" y2="84%"><stop stop-color="#1681ff" stop-opacity="0"/><stop offset=".47" stop-color="#78d8ff"/><stop offset="1" stop-color="#5e8cff" stop-opacity="0"/></linearGradient>
+  <g id="tip" stroke="#90e4ff"><path d="M-25 -179 0 -204 25 -179M0 -178v-51" opacity=".7"/><path d="M0 -221 4 -207 0 -190 -4 -207Z" fill="#7bbaff"/><path d="M0 -187 -5 -168 0 -156 5 -168Z"/></g>
+  <g id="star"><path fill="#d2f6ff" d="M0 -16 2 -2 11 0 2 2 0 16 -2 2 -11 0 -2 -2Z"/><circle r="6" stroke="#7eeaff" opacity=".45"/></g>
+ </defs>
+ <g stroke="url(#light)">
+  <path d="M0 -212 212 0 0 212 -212 0Z" opacity=".84"/>
+  <path d="M0 -201 201 0 0 201 -201 0Z" opacity=".4"/>
+  <path d="M0 -175 175 0 0 175 -175 0Z" stroke-width="2" opacity=".35"/>
+  <circle r="164" opacity=".65"/><circle r="161" stroke-dasharray="1 9" opacity=".9" stroke-width="4"/>
+  <circle r="183" stroke-dasharray="96 74 52 65" stroke-width="1.4"/>
+  <path d="M0 -228v456M-228 0h456" stroke="#3ca4ff" stroke-width=".7" opacity=".28"/>
+ </g>
+ <g opacity=".76"><use href="#tip"/><use href="#tip" transform="rotate(90)"/><use href="#tip" transform="rotate(180)"/><use href="#tip" transform="rotate(270)"/></g>
+ <use href="#star" x="87" y="127"/><use href="#star" x="-122" y="-89"/><use href="#star" x="-47" y="-152" transform="scale(.58)"/>
+ <g fill="#80dfff" opacity=".9"><path d="M-146 -56l5 -15 5 10 -3 13Z M114 82l3 -13 9 10 -5 16Z M74 135l2 -6 3 6 -4 5Z M71 -174l4 -8 3 7 -3 10Z M-51 93l4 -7 3 4 -4 11Z M-184 -81l3 -14 3 6 -4 14Z"/></g>
+</svg>

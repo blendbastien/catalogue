@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="730" viewBox="0 0 1180 730" fill="none">
+ <defs>
+   <pattern id="stars" width="283" height="307" patternUnits="userSpaceOnUse">
+     <path stroke="#bce8ff" stroke-width="1.25" opacity=".54" d="M47 36h1m0 109h1m144 49h1M171 251h1M10 80h1m157 12h1m83 34h1m-47-87h1m-29 5h1M63 288h1m58-95h1M135 63h1m118-52h1M142 166h1M121 298h1"/>
+     <path stroke="#77bdff" stroke-width=".9" opacity=".75" d="M5 86h1m6 22h1m69 49h1m0-16h1M251 253h1m-82 20h1m18-61h1M76 36h1M163 24h1M1 286h1M42 180h1m17 25h1M270 201h1M70 282h1M92 298h1"/>
+   </pattern>
+   <linearGradient id="tail"><stop stop-color="#4f98ea" stop-opacity="0"/><stop offset="1" stop-color="#5adaff"/></linearGradient>
+   <path id="st" d="M0 -10 L1.15 -1.5 7 0 1.15 1.5 0 10 -1.15 1.5 -7 0 -1.15 -1.5Z" fill="#c6f4ff"/>
+ </defs>
+ <path fill="url(#stars)" d="M0 0h1180v730H0z"/>
+ <g stroke="#66b6ff" stroke-width=".75" opacity=".35">
+   <path d="M1179 81 1109 159 1015 182 954 267 1058 246 1109 159M1015 182 970 102M1109 159 1160 278 1058 246 1092 365 1180 420"/>
+   <path d="M0 210 86 256 124 360 62 423 0 410M86 256 45 344 62 423 148 486 235 472M148 486 124 360 195 324 86 256 105 145 0 122"/>
+ </g>
+ <g fill="#7fc5ff"><circle cx="1058" cy="246" r="2"/><circle cx="86" cy="256" r="2"/><circle cx="1160" cy="278" r="1.6"/><circle cx="62" cy="423" r="2"/><circle cx="1015" cy="182" r="1.6"/></g>
+ <use href="#st" x="1109" y="159"/><use href="#st" x="124" y="360"/><use href="#st" x="954" y="267" opacity=".6"/><use href="#st" x="692" y="563"/>
+ <g opacity=".36" stroke="url(#tail)"><path d="M945 38 607 267M781 83 670 158M478 377 106 629M269 103 83 229M1089 476 887 613"/></g>
+</svg>

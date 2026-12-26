@@ -9,7 +9,7 @@ export const action = (id, icon, title, attrs = "", compact = false) =>
   `<button type="button" data-a="${id}" aria-label="${esc(title)}" ${attrs}>${icon ? ic(icon) : ""}${compact ? "" : `<span>${esc(title)}</span>`}</button>`;
 export const gold = (n, full = false) => `<span class="or-gold" aria-label="${fmtFull(n)} ${esc(cur())}">${ic("coins")}${full ? fmtFull(n) : fmtShort(n)} <small>${esc(cur())}</small></span>`;
 export const color = x => /^#[0-9a-f]{3,8}$/i.test(x || "") ? x : "#b7c7da";
-const tone = e => `--rare:${color(e.tint || rarColor(e.rar))};--rank:${color(rankColor(e.rang))}`;
+export const tone = e => `--rare:${color(e.tint || rarColor(e.rar))};--rank:${color(rankColor(e.rang))}`;
 const tagType = t => TAG_RARITY[t?.rarity || 0] || TAG_RARITY[0];
 export const tagEntry = t => t && ({ n: t.name, desc: t.desc, rar: tagType(t)[0], tint: t.color || tagType(t)[1], privilege: t, cat: "Privilège" });
 const type = e => e.kind || db().types?.find(t => t.id === e.t)?.name || e.t || "";
@@ -39,6 +39,8 @@ export function art(e) {
   const own = (!fallback && e.img) || (e.id && C.picOf?.(e.id));
   if (!own || own.includes("last-horizon-catalogue/icons/")) {
     const name = nrm(e.n);
+    if (/^(?:dague|poignard|lame|sabre|epee).*(?:giv|froid|glace|glaci|cristal|hiver|gel|boreal)/.test(name))
+      return '<span class="or-sprite sy-frost"></span>';
     const i = tiles.findIndex(rx => rx.test(name));
     if (i !== -1) return `<span class="or-sprite art-${Math.floor(i / 5)}" style="--ix:${i % 5 * 25}%;--iy:${[0,25,49.5,72.7,96.2][Math.floor(i/5)]}%"></span>`;
   }

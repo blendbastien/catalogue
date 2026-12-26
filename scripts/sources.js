@@ -1,8 +1,9 @@
 /* Une offre directe pointe vers un Item du monde ou d'un compendium.
  * Seul son résumé marchand est enregistré dans shop avec l'offre. Aucun
  * drapeau n'est écrit sur la source, aucun article ajouté au catalogue. */
-import { C, MOD, db, editShop, esc, nrm, route, uid } from "./shop-data.js";
+import { C, MOD, db, entry, editShop, esc, nrm, route, uid } from "./shop-data.js";
 
+const modelFields = ["epoch", "season", "_unit", "lv", "evo"];
 const publicFields = ["description", "condition", "lore"];
 
 /* L'analyse dans un template inerte évite de charger les images ou liens.
@@ -69,6 +70,11 @@ async function summary(doc, id) {
     desc: fields.desc || "", rpg: fields.rpg || rpgOf(doc) };
   for (const key of ["img", "elem", "origin", "lore", "cond"]) if (typeof fields[key] === "string" && fields[key]) e[key] = fields[key];
   if (doc.system?.manufacturer) e.brand = String(doc.system.manufacturer);
+  // Les filtres d'époque et les données de lot n'existent pas dans la fiche.
+  const mark = markerOf(doc);
+  if (mark?.catalogId) for (const key of modelFields) {
+    if (typeof mark[key] === "string" || Number.isFinite(mark[key])) e[key] = mark[key];
+  }
   return e;
 }
 
@@ -76,6 +82,166 @@ const active = () => game.user.isGM && (game.users.activeGM?.id || game.user.id)
 const allOffers = s => (s.blocks || []).flatMap(b => b.items || []).filter(it => it.source?.direct);
 const stable = value => JSON.stringify(value, (k, v) => v && typeof v === "object" && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
+
+
+/* Un article de la base ne devient un document du monde qu’à la demande du MJ.
+ * L'index porte seulement sur les modèles créés ici. Ne jamais rapprocher deux
+ * objets par leur nom, ou par le simple ID des exemplaires achetés. */
+const pendingModels = new Map();
+let modelIndex;
+const modelKey = e => e?.src?.startsWith("Compendium.") ? e.src : "Catalogue." + e.id;
+const markerOf = doc => doc?.flags?.[MOD]?.worldModel;
+function worldModel(e) {
+  if (e.src?.startsWith("Item.")) return game.items.get(e.src.slice(5));
+  if (!modelIndex) {
+    modelIndex = new Map();
+    for (const doc of game.items.values()) {
+      const mark = markerOf(doc);
+      if (!supported(doc) || !mark || doc.pack) continue;
+      if (mark.catalogId) modelIndex.set("Catalogue." + mark.catalogId, doc);
+      if (mark.source) modelIndex.set(mark.source, doc);
+    }
+  }
+  return modelIndex.get(modelKey(e));
+}
+
+export function worldItemLabel(e) {
+  if (!game.user.isGM || game.system.id !== "manhwa-sheet" || !e?.id || e.privilege || e.cosm || e.missing) return "";
+  if (e.src && !validUUID(e.src)) return "";
+  if (worldModel(e)) return "Ouvrir dans Objets";
+  if (e.src?.startsWith("Item.") || (e.direct && !e.src)) return "";
+  return e.src ? "Copier dans Objets" : "Créer dans Objets";
+}
+
+async function modelFolder() {
+  return C.withLock("folder:" + MOD, async () => {
+    const name = "Boutique";
+    const existing = game.folders.find(f => f.type === "Item" && !f.folder && f.name === name);
+    if (existing) return existing.id;
+    const FolderClass = globalThis.CONFIG?.Folder?.documentClass ?? globalThis.Folder?.implementation ?? globalThis.Folder;
+    const folder = await FolderClass.create({ name, type: "Item", folder: null });
+    if (!folder?.id) throw new Error("Dossier Boutique indisponible.");
+    return folder.id;
+  });
+}
+
+async function createModel(e) {
+  let data;
+  if (e.src) {
+    // Une copie locale du compendium garde ses champs de jeu et ses effets.
+    // Les autorisations, identifiants, drapeaux et dossiers ne sont pas importés.
+    const src = await resolve(e.src);
+    if (!src?.pack) throw new Error("Objet du compendium introuvable.");
+    const { name, type, img, system, effects } = src.toObject();
+    data = { name, type, img, system, ...(effects ? { effects } : {}) };
+  } else {
+    data = await C.itemData(e, C.buyMapping(), db());
+    // L'histoire et les conditions disposent déjà de leurs propres champs.
+    if (data?.system) data.system.description = "<p>" + esc(e.desc || "").replace(/\n/g, "<br>") + "</p>";
+  }
+  if (data?.type !== "item" || !data.system) throw new Error("Modèle incompatible.");
+  data.system.quantity = 1;
+  data.system.equipped = false;
+  data.folder = await modelFolder();
+  data.ownership = { default: 0 };
+  const flags = ((data.flags ||= {})[MOD] ||= {});
+  const mark = { catalogId: e.direct ? null : e.id, source: e.src || null };
+  if (mark.catalogId) for (const key of modelFields) {
+    if (typeof e[key] === "string" || Number.isFinite(e[key])) mark[key] = e[key];
+  }
+  flags.worldModel = mark;
+  const ItemClass = globalThis.CONFIG?.Item?.documentClass ?? globalThis.Item?.implementation ?? globalThis.Item;
+  const doc = await ItemClass.create(data, { renderSheet: false, lhWorldModel: true });
+  if (!supported(doc) || doc.pack || !doc.id) throw new Error("Création du modèle refusée.");
+  if (!markerOf(doc)) await doc.setFlag(MOD, "worldModel", mark);
+  modelIndex = null;
+  return doc;
+}
+
+async function offerFromModel(e, doc) {
+  const id = "SRC-" + uid();
+  const source = await summary(doc, id);
+  const fields = { id, source };
+  if (!e.direct) fields.catalogId = e.id;
+  // Conserver le prix vendu au moment de la conversion s'il diffère de la fiche.
+  fields.price = source.price && source.price === Number(e.price) ? null : Number(e.price) || 0;
+  return fields;
+}
+
+/* Utilisé aussi si le MJ crée le modèle avant de choisir son rayon. */
+export async function catalogOffer(e) {
+  const doc = game.user.isGM && !e.direct && !e.cosm && worldModel(e);
+  return doc && markerOf(doc) ? offerFromModel({ ...e, price: doc.system.value }, doc) : { id: e.id };
+}
+
+async function bindModel(e, doc) {
+  const targets = it => {
+    if (it.tag) return false;
+    if (e.direct) return it.source?.src === e.src;
+    if (!it.source) return it.id === e.id;
+    // Si le modèle a été supprimé, une nouvelle création explicite depuis
+    // le catalogue peut réparer ce lien. Ne jamais évincer une source valide.
+    return it.catalogId === e.id && it.source.src?.startsWith("Item.") && !worldModel(it.source);
+  };
+  const current = game.settings.get(MOD, "shop");
+  if (!current?.blocks?.some(b => b.items?.some(targets))) return;
+  const model = await offerFromModel(e, doc);
+  await editShop(s => {
+    let count = 0;
+    for (const b of s.blocks) for (const it of b.items || []) {
+      if (!targets(it)) continue;
+      // Ne pas remplacer l'offre elle-même. La clé, les achats cumulés et
+      // tous les paramètres de stock et de remise lui restent attachés.
+      const id = count ? "SRC-" + uid() : model.id;
+      const fields = { ...model, id, source: { ...model.source, id } };
+      if (it.price != null && it.price !== "") fields.price = it.price;
+      else if (it.source?.price && it.source.price !== fields.source.price) fields.price = it.source.price;
+      Object.assign(it, fields);
+      count++;
+    }
+    return count > 0;
+  });
+}
+
+async function revealModel(request) {
+  await C.loadBase();
+  const e = entry(request.id);
+  if (!e || !worldItemLabel(e) || e.src !== request.src) {
+    ui.notifications.warn("L’article a changé ou sa source manque. Actualise la boutique.");
+    return null;
+  }
+  let doc = worldModel(e);
+  const created = !doc;
+  if (created) doc = await createModel(e);
+  if (!supported(doc) || doc.pack) throw new Error("Document du monde introuvable.");
+  if (markerOf(doc) && doc.uuid !== e.src) {
+    try { await bindModel(e, doc); }
+    catch (error) {
+      // Ne jamais effacer un document déjà créé. Un second clic permet
+      // de reprendre la liaison sans réimporter ni écraser le modèle.
+      console.warn(MOD, "Liaison des offres", error);
+      ui.notifications.warn("Objet enregistré. Clique à nouveau pour relier ses offres.");
+    }
+  }
+  if (created) ui.notifications.info(`« ${esc(doc.name)} » créé dans Objets → Boutique.`);
+  try { await doc.sheet?.render({ force: true }); }
+  catch { ui.notifications.warn("Objet enregistré. Ouvre sa fiche depuis l’onglet Objets."); }
+  return doc;
+}
+
+export async function worldItem(e) {
+  if (!worldItemLabel(e)) return null;
+  const key = modelKey(e);
+  if (!pendingModels.has(key)) {
+    const task = revealModel(e).catch(error => {
+      console.warn(MOD, "Modèle du monde", error);
+      ui.notifications.error("Impossible de créer ou ouvrir cet objet. Vérifie sa source et les droits du MJ.");
+      return null;
+    }).finally(() => pendingModels.delete(key));
+    pendingModels.set(key, task);
+  }
+  return pendingModels.get(key);
+}
 
 export async function linkSource(blockId, uuid) {
   if (!game.user.isGM) return null;
@@ -85,7 +251,7 @@ export async function linkSource(blockId, uuid) {
     ui.notifications.warn("Choisis un objet du monde ou d’un compendium d’objets compatible. Les objets des personnages restent dans leur inventaire.");
     return null;
   }
-  if (!db().items.length) await C.getDBAsync();
+  if (!db().items.length) await C.loadBase();
   const id = "SRC-" + uid(), k = uid();
   const source = await summary(doc, id);
   let price = null;
@@ -101,10 +267,14 @@ export async function linkSource(blockId, uuid) {
   let reason;
   const added = await editShop(s => {
     const block = s.blocks.find(b => b.id === blockId);
-    if (!block) { reason = "Ce bloc n’existe plus."; return false; }
-    const duplicate = s.blocks.find(b => b.items?.some(it => it.source?.src === uuid));
-    if (duplicate) { reason = `Cet objet est déjà proposé dans « ${duplicate.name} ».${duplicate.id === blockId ? "" : " Déplace son offre pour changer de bloc."}`; return false; }
-    (block.items ||= []).push({ k, id, source, price, stock: null, max: null, limit: 0, pct: 0, deal: null, verified: false });
+    if (!block) { reason = "Ce rayon n’existe plus."; return false; }
+    const catalogId = markerOf(doc)?.catalogId;
+    const counterpart = doc.pack ? worldModel({ src: uuid })?.uuid : markerOf(doc)?.source;
+    const duplicate = s.blocks.find(b => b.items?.some(it => it.source?.src === uuid ||
+      (counterpart && it.source?.src === counterpart) ||
+      (catalogId && (it.id === catalogId || it.catalogId === catalogId))));
+    if (duplicate) { reason = `Cet objet est déjà proposé dans « ${duplicate.name} ».${duplicate.id === blockId ? "" : " Déplace son offre pour changer de rayon."}`; return false; }
+    (block.items ||= []).push({ k, id, source, ...(catalogId ? { catalogId } : {}), price, stock: null, max: null, limit: 0, pct: 0, deal: null, verified: false });
   });
   if (!added) { if (reason) ui.notifications.warn(esc(reason)); return null; }
   ui.notifications.info(`« ${esc(source.n)} » ajouté à la boutique.${price === null ? " Le prix suit la fiche." : ""}`);
@@ -127,7 +297,7 @@ export async function refreshSources(only = null, quiet = false) {
     if (!quiet) ui.notifications.info("Aucune offre liée à actualiser.");
     return 0;
   }
-  if (!db().items.length) await C.getDBAsync();
+  if (!db().items.length) await C.loadBase();
   const updates = new Map();
   let missing = 0;
   for (const { id, source } of list) {
@@ -165,10 +335,18 @@ function schedule(uuid) {
 }
 
 export function registerSources() {
+  // Un glisser-déposer sur une fiche, une duplication ou une importation
+  // ordinaire ne doit pas revendiquer le modèle original.
+  Hooks.on("preCreateItem", (doc, data, options) => {
+    if (data?.flags?.[MOD]?.worldModel && (!options?.lhWorldModel || doc.parent)) {
+      doc.updateSource({ [`flags.${MOD}.-=worldModel`]: null });
+    }
+  });
   Hooks.once("ready", () => {
     if (active()) refreshSources(null, true).catch(err => console.warn(MOD, "Actualisation des offres", err));
   });
   for (const event of ["updateItem", "deleteItem", "createItem"]) Hooks.on(event, doc => {
+    if (!doc.parent && !doc.pack && (event !== "updateItem" || markerOf(doc))) modelIndex = null;
     if (active() && !doc.parent && allOffers(game.settings.get(MOD, "shop") || {}).some(it => it.source.src === doc.uuid)) schedule(doc.uuid);
   });
 }
@@ -187,7 +365,7 @@ export async function linkedItemData(e) {
     schedule(e.src);
     throw new Error("L’objet a changé. Vérifie la nouvelle offre.");
   }
-  return cleanCopy(doc, e);
+  return cleanCopy(doc, offer.catalogId ? { ...e, id: offer.catalogId } : e);
 }
 
 /* Manhwa Sheet 1.79 : les champs de jeu sont conservés sans l'identité, les
@@ -204,10 +382,16 @@ function cleanCopy(doc, e) {
   }));
   if (s.stats) system.stats = Object.fromEntries(Object.entries(s.stats).filter(([, v]) => typeof v === "number"));
   if (s.ammo) system.ammo = { value: Number(s.ammo.max) || 0, max: Number(s.ammo.max) || 0 };
+  if (e.evo && markerOf(doc)?.catalogId) system.extra = { evolution: String(e.evo) };
   system.quantity = 1;
   system.equipped = false;
-  return { name: doc.name, type: doc.type, img: doc.img, system,
-    flags: { [MOD]: { id: e.id, t: e.t, cat: e.cat, sub: e.sub, rang: e.rang, rar: e.rar, price: e.price } } };
+  const flags = { id: e.id, t: e.t, cat: e.cat, sub: e.sub, rang: e.rang, rar: e.rar, price: e.price };
+  if (e.t === "vehicle" && markerOf(doc)?.catalogId) {
+    flags.desc = e.desc;
+    const vehicle = entry(markerOf(doc).catalogId);
+    if (vehicle?.vp) flags.vp = foundry.utils.deepClone(vehicle.vp);
+  }
+  return { name: doc.name, type: doc.type, img: doc.img, system, flags: { [MOD]: flags } };
 }
 
 /** Sélection MJ. Seul l’index du compendium choisi est chargé, puis l’Item cliqué. */

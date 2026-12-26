@@ -1,6 +1,7 @@
 /* Boutique RPG — la navigation et la sélection restent locales.
  * Le stock, les accès et l'achat sont arbitrés par shop-data.js sur le poste MJ. */
-import { linkSource, pickSource, refreshSources, openSource } from "./sources.js";
+import { worldItem, worldItemLabel, catalogOffer, linkSource, pickSource, refreshSources, openSource } from "./sources.js";
+import { front, showcase } from "./system-ui.js";
 import { action, ic, itemCard, inventoryRows, equip, tagEntry, profile, gold } from "./rpg.js";
 const defaultFilters=()=>({ ranks:[],type:"",sort:"rank",afford:false,rar:"",world:"",epoch:"" });
 const clamp=(q,max=9999)=>Math.max(1,Math.min(max,Math.floor(Number(q)||1)));
@@ -10,7 +11,7 @@ const stepper=(n,max)=>`<div class="or-step">
   ${action("minus","minus","Diminuer",n<=1?"disabled":"",true)}
   <input data-qty type="number" step="1" min="1" max="${max}" aria-label="Quantité" value="${n}">
   ${action("plus","plus","Augmenter",n>=max?"disabled":"",true)}</div>`;
-import { MOD, C, quote, esc, nrm, fmtFull, fmtShort, shop, shopOf, levelOf, myActors, hasShopSkill, tagsOf, entry, db, rankIdx, rarIdx, rankColor, cur, catIcon3d, iconUrl, unitPrice, promoLeft, visibleFor, findItem, buy, TAG_RARITY, editShop, blocksWith, uid, cosOwned } from "./shop-data.js";
+import { MOD, C, quote, esc, nrm, fmtFull, fmtShort, readShop as shop, shopOf, levelOf, myActors, hasShopSkill, tagsOf, entry, db, rankIdx, rarIdx, rankColor, cur, catIcon3d, iconUrl, unitPrice, promoLeft, visibleFor, findItem, buy, TAG_RARITY, editShop, blocksWith, uid, cosOwned } from "./shop-data.js";
 import { decorHTML, themeOf } from "./themes.js";
 import { pick } from "./ticker.js";
 import * as SFX from "./sfx.js";
@@ -23,12 +24,22 @@ const epoIdx = n => weEpoIdx(n, db());
 const worldList = () => worldNames(db());
 const epochList = () => epochNames(db());
 const byWorld = (x, y) => (x.origin ? 0 : 1) - (y.origin ? 0 : 1) || String(x.origin || "").localeCompare(String(y.origin || ""), "fr");
-const byEpoch = (x, y) => epoIdx(x.epoch) - epoIdx(y.epoch);
+let epochCache;
+const epochIndex = n => {
+  if (!epochCache) { epochCache=new Map(); queueMicrotask(()=>{epochCache=null;}); }
+  if (!epochCache.has(n)) epochCache.set(n,epoIdx(n));
+  return epochCache.get(n);
+};
+const byEpoch = (x, y) => epochIndex(x.epoch) - epochIndex(y.epoch);
 const passWE = (e, w, ep) => worldPass(e.origin, w) && (!ep || (ep === "__none" ? !e.epoch : e.epoch === ep));
 const weOpts = (cur, all, none, list) => `<option value="">${all}</option>${list.map(n => `<option value="${esc(n)}"${cur === n ? " selected" : ""}>${esc(n)}</option>`).join("")}<option value="__none"${cur === "__none" ? " selected" : ""}>${none}</option>`;
 const lsGet = (k, d) => { try { const v = localStorage.getItem(LS(k)); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(LS(k), JSON.stringify(v)); } catch (e) { console.debug("last-horizon-catalogue", e); } };
-const PAGE = 96;
+const searchTerms = new WeakMap();
+const searchKey = e => {
+  if (!searchTerms.has(e)) searchTerms.set(e,nrm([e.n,e.cat,e.sub,e.id,e.origin,e.epoch].join(" ")));
+  return searchTerms.get(e);
+};
 /* arbre du catalogue (types › familles › catégories › sous-catégories) avec les nombres d'objets ; recalculé quand la base change */
 let _tree = null, _treeDb = null;
 function catTree() { const d = db(); if (_tree && _treeDb === d) return _tree; const items = d.items || [];
@@ -42,11 +53,11 @@ function catTree() { const d = db(); if (_tree && _treeDb === d) return _tree; c
   _tree = { total: items.length, types, famOf }; _treeDb = d; return _tree; }
 
 export class ShopApp extends ApplicationV2 {
-  static DEFAULT_OPTIONS = { id: "lh-catalogue", classes: ["bq-app", "ms-fsable"], window: { title: "Boutique", icon: "fa-solid fa-store", resizable: true, minimizable: true }, position: { width: 1400, height: 860 } };
+  static DEFAULT_OPTIONS = { id: "lh-catalogue", classes: ["bq-app", "ms-fsable"], window: { title: "Boutique", icon: "fa-solid fa-store", resizable: true, minimizable: true }, position: { width: 1120, height: 748 } };
   static instance = null;
   static open(opts = {}) { let a = ShopApp.instance || foundry.applications.instances.get("lh-catalogue"); if (!a) a = ShopApp.instance = new ShopApp(); if (opts.tab) a.tab = opts.tab; if (opts.actor) a.actorId = opts.actor; a.render({ force: true }); return a; }
   constructor(o) { super(o); this.tab = "shop"; this.actorId = null; this.viewAs = ""; this.q = ""; this.f = { ranks: [], type: "", sort: "rank", afford: false, rar: "", world: "", epoch: "" };
-    this.view = lsGet("view", "cards"); this.qty = 1; this.iq = ""; this.focused = ""; this.busy = false; this.cart = []; this.collapsed = new Set(lsGet("collapsed", [])); this.compose = false; this.catN = PAGE; this.showF = false; this.news = null; this.cq = ""; this.ct = ""; this.cr = ""; this.cN = 60; }
+    this.page=0; this.view = lsGet("view", "cards"); this.qty = 1; this.iq = ""; this.focused = ""; this.busy = false; this.cart = []; this.compose = false; this.showF = false; this.news = null; this.cq = ""; this.ct = ""; this.cr = ""; this.cN = 24; }
   get title() { return "Boutique"; }
   /** personnage qui achète (MJ : celui qu'il « voit comme », sinon aucun = vue MJ complète) */
   get actor() { if (game.user.isGM) { const a = this.viewAs ? game.actors.get(this.viewAs) : null; return a || null; } const l = myActors(); return l.find(a => a.id === this.actorId) || game.user.character || l[0] || null; }
@@ -57,24 +68,37 @@ export class ShopApp extends ApplicationV2 {
       && (!this.buyer || hasShopSkill(this.buyer)));
   }
 
+  get stage() { return this.tab==="shop" && !this.compose; }
+
   async _renderHTML() {
     await C.loadBase();
-    const s = shop(), gm = game.user.isGM, a = this.actor, buyer = this.buyer;
+    const s = shop(), gm = game.user.isGM, a = this.actor, buyer = a || (gm && game.actors.get(this.actorId)) || null;
     const pub = gm || game.settings.get(MOD, "catalogPublic");
     const owns = buyer && (gm || buyer.isOwner) && game.system.id === "manhwa-sheet";
     const tabs = [["shop", "store", "Boutique"], ...(pub ? [["cat", "book-open", "Catalogue"]] : []), ...(owns ? [["pack", "box-open", "Inventaire"]] : [])];
     if (!tabs.some(([key]) => key === this.tab)) this.tab = "shop";
+    if (!gm) this.compose=false;
     if (this.buyerKey !== buyer?.uuid) {
-      this.cart = []; this.buyerKey = buyer?.uuid; this.focused = ""; this.drawer = "";
+      this.cart = []; this.page=0; this.aisle=""; this.buyerKey = buyer?.uuid; this.focused = ""; this.drawer = "";
     }
     const cat = this.tab === "cat", pack = this.tab === "pack", offers = this.tab === "shop";
-    const th = themeOf(s.event), balance = this.balance(), cartN = this.cart.reduce((n,x) => n + x.q, 0);
+    const balance = this.balance(), cartN = this.cart.reduce((n,x) => n + x.q, 0);
+    const compose = gm && offers && this.compose;
+    const visible = (this.stage || this.cart.length) ? visibleFor(a,s) : [];
+    const list = compose ? s.blocks.map(b=>({ b, items: (b.items || []).map(it => ({it,e: it.tag ? null : entry(it.id)})) })) : visible;
+    this.liveRows = new Map();
+    this.onSale = new Map();
+    const wanted = new Set(this.cart.map(l=>l.k));
+    if (wanted.size) {
+      for (const {b,items} of visible) for (const x of items) {
+        if (wanted.has(x.it.k)) this.onSale.set(x.it.k,this.offer(x,b,s,buyer));
+      }
+    }
+    if (this.stage) {
+      return front(this,{s,a,buyer,gm,list,balance,cartN,pub,owns});
+    }
+    const th = themeOf(s.event);
     const top = `<header class="or-top">
-      <div class="or-brand"><svg viewBox="0 0 42 46" fill="none" stroke="currentColor" aria-hidden="true">
-        <path d="M21 2 38 12v21L21 43 4 33V12Z M21 6 35 14v17L21 39 7 31V14Z"/>
-        <path d="m21 0 3 19 13 4-13 3-3 19-3-19-13-3 13-4Z" fill="currentColor"/><circle cx="21" cy="23" r="10" stroke-dasharray="2 2"/>
-        <path d="m21 18 2 5-2 5-2-5Z" fill="#14171f" stroke="none"/></svg>
-        <span>Orbis <em>Astra</em></span></div>
       <nav>${tabs.map(([k, glyph, label]) => action("tab",glyph,label,`data-v="${k}" aria-pressed="${this.tab === k}"`)).join("")}</nav>
       <div class="or-topend">
         ${gm ? `<select data-k="viewAs" aria-label="Voir comme"><option value="">Vue MJ</option>${myActors().map(x => option(x.id,x.name,this.viewAs)).join("")}</select>
@@ -83,13 +107,6 @@ export class ShopApp extends ApplicationV2 {
         ${this.shoppingAllowed ? action("cart","cart-shopping",`Panier${cartN ? " · " + cartN : ""}`,`aria-pressed="${this.drawer==="cart"}"`) : ""}
       </div>
     </header>`;
-    const compose = gm && offers && this.compose;
-    const list = compose ? s.blocks.map(b=>({ b, items: b.items.map(it => ({it,e: it.tag ? null : entry(it.id)})) })) : visibleFor(a,s);
-    this.liveRows = new Map();
-    this.onSale = new Map();
-    for (const {b,items} of (compose ? visibleFor(a,s) : list)) {
-      for (const x of items) this.onSale.set(x.it.k,this.offer(x,b,s));
-    }
     const profile = this.whoHTML(s, a, buyer);
     let nav, body;
     if (cat) {
@@ -102,14 +119,12 @@ export class ShopApp extends ApplicationV2 {
       nav = `<div class="or-caption">Équipement</div>${this.rail("family","","Tout l’inventaire","boxes-stacked",inventory.length,this.family)}
         ${kinds.map(t => this.rail("family",t,t,"diamond",inventory.filter(r=>r.e.kind===t).length,this.family)).join("")}`;
       const rows = inventory.filter(r => (!this.family || r.e.kind === this.family) && nrm([r.e.n,r.e.cat,r.e.sub].join(" ")).includes(nrm(this.iq || "")));
-      body = `<div class="or-title"><h2>${esc(this.family || "Inventaire")}</h2><span>${rows.length}</span></div>${this.grid(rows) || empty("Aucun objet ici.")}`;
+      body = `<div class="or-title"><h2>${esc(this.family || "Inventaire")}</h2><span>${rows.length}</span></div>${this.paged(rows,12) || empty("Aucun objet ici.")}`;
     } else {
-      if (!list.some(x=>x.b.id===this.aisle)) this.aisle = "";
-      nav = compose ? this.composeLeftHTML() : `<div class="or-caption">Rayons</div>
-        ${this.rail("aisle","","Tous les rayons","layer-group",list.reduce((t,x)=>t+x.items.length,0),this.aisle)}
-        ${list.map(({b, items}) => this.rail("aisle",b.id,b.name,b.hidden ? "eye-slash" : (b.icon || "fa-box").replace(/^fa-/,""),items.length,this.aisle)).join("")}`;
+      if (!list.some(x=>x.b.id===this.aisle)) this.aisle = list[0]?.b.id || "";
+      nav = this.composeLeftHTML();
       if (gm) nav += `<div class="or-actions">${action("newBlock","plus","Nouveau rayon")}${action("sync","arrows-rotate","Actualiser les liens")}</div>`;
-      body = this.displayOffers(list,s,balance,compose);
+      body = this.composeOffers(list,s,balance,buyer);
     }
     const key = cat ? "cq" : pack ? "iq" : "q";
     const tools = `<div class="or-tools">
@@ -155,6 +170,14 @@ export class ShopApp extends ApplicationV2 {
   filterCount() {
     return this.tab==="cat" ? [this.cRar,this.cEpoch,this.cWorld,this.cRanks?.length].filter(Boolean).length : this.fCount();
   }
+  paged(rows,size,drag=false) {
+    if (!rows.length) return "";
+    if (this.seek) { const i=rows.findIndex(r=>r.ref===this.focused); if (i>=0) this.page=Math.floor(i/size); this.seek=false; }
+    const page=this.page=Math.max(0,Math.min(this.page||0, Math.ceil(rows.length/size)-1));
+    const jump=(n,i,l)=>action("page",i,l,`data-v="${n}" ${n<0 || n*size>=rows.length?"disabled":""}`,true);
+    const pager=rows.length>size ? `<div class="sy-pages">${jump(page-1,"chevron-left","Page précédente")}<span>${page+1} / ${Math.ceil(rows.length/size)}</span>${jump(page+1,"chevron-right","Page suivante")}</div>` : "";
+    return pager+this.grid(rows.slice(page*size,(page+1)*size),drag);
+  }
   grid(rows, drag=false) {
     if (!rows.length) return "";
     const cards = rows.map(r => {
@@ -163,8 +186,8 @@ export class ShopApp extends ApplicationV2 {
     });
     return `<div class="or-grid ${this.view==="list" ? "list" : ""}">${cards.join("")}</div>`;
   }
-  offer(x, block, s) {
-    const {it, lock} = x, buyer = this.buyer;
+  offer(x, block, s, buyer = this.buyer) {
+    const {it, lock} = x;
     const e = it.tag ? tagEntry(s.tags.find(t=>t.id===it.tag)) : x.e;
     const used = shopOf(buyer).bought?.[it.k] || 0;
     const limit = Number(it.limit) || 0;
@@ -177,7 +200,7 @@ export class ShopApp extends ApplicationV2 {
     return { ref:"o:"+it.k, it, block, price:unitPrice(it,block), e:e || {n:"Objet introuvable",missing:true}, used, reason, max, unique };
   }
 
-  displayOffers(list,s,balance,compose) {
+  composeOffers(list,s,balance,buyer) {
     const gm = game.user.isGM, q = nrm(this.q), f = this.f;
     const pass = r => {
       const e = r.e;
@@ -186,10 +209,9 @@ export class ShopApp extends ApplicationV2 {
         && (!f.afford || r.price <= balance);
     };
     if (!list.length) return empty(gm && !this.viewAs ? "Crée un rayon pour commencer." : "Aucune offre disponible pour ce personnage.") + (gm ? action("newBlock","plus","Nouveau rayon") : "");
-    const html = list.filter(x=>compose || !this.aisle || this.aisle===x.b.id).map(({b,items,lock}) => {
-      const rows = this.sortItems(items,b).map(x=>compose ? this.offer(x,b,s) : this.onSale.get(x.it.k)).filter(pass);
-      if (!rows.length && (q || this.fCount()) && !compose) return "";
-      const collapsed = this.collapsed.has(b.id) && !compose;
+    const html = list.map(({b,items,lock}) => {
+      const collapsed = this.aisle!==b.id;
+      const rows = collapsed ? [] : this.sortItems(items,b).map(x=>this.offer(x,b,s,buyer)).filter(pass);
       const promo = b.promo?.on ? `<span class="or-promo">−${Number(b.promo.pct)||0} % ${esc(b.promo.label)} ${esc(promoLeft(b.promo))}</span>` : "";
       const why = lock?.why==="tag" ? lock.tags.map(id=>s.tags.find(t=>t.id===id)?.name).filter(Boolean).join(", ") : s.levels[(lock?.need||1)-1]?.n;
       const showTag = gm && (b.hidden || b.event || b.to?.actors?.length || b.to?.groups?.length);
@@ -199,10 +221,10 @@ export class ShopApp extends ApplicationV2 {
           ${promo}${lock ? `<span>${ic("lock")} ${esc(why)} requis</span>` : ""}
           ${showTag ? `<span>${b.hidden?"Masqué":b.event?esc(b.event):"Ciblé"}</span>` : ""}
           ${gm ? `<div class="or-rowtools">${action("source","plus","Objet Foundry")}${action("editBlock","pen","Modifier le rayon","",true)}
-            ${compose ? action("restockB","boxes-stacked","Réapprovisionner","",true)+action("upBlock","arrow-up","Monter","",true)+action("delBlock","trash","Supprimer","",true) : ""}</div>` : ""}
+            ${action("restockB","boxes-stacked","Réapprovisionner","",true)+action("upBlock","arrow-up","Monter","",true)+action("delBlock","trash","Supprimer","",true)}</div>` : ""}
         </header>
-        ${!collapsed ? `${b.desc ? `<p>${esc(b.desc)}</p>` : ""}${this.grid(rows,compose)}
-          ${gm && (!rows.length || compose) ? '<div class="or-drop">Dépose ici un objet Foundry ou un article du catalogue.</div>' : ""}` : ""}
+        ${!collapsed ? `${b.desc ? `<p>${esc(b.desc)}</p>` : ""}${this.paged(rows,6,true)}
+          ${gm ? '<div class="or-drop">Dépose ici un objet Foundry ou un article du catalogue.</div>' : ""}` : ""}
       </section>`;
     }).join("");
     return html || empty("Aucune correspondance. Modifie la recherche ou les filtres.") + action("reset","rotate-left","Tout effacer");
@@ -210,6 +232,10 @@ export class ShopApp extends ApplicationV2 {
 
   library(s) {
     const group = this.cGroup || "rank";
+    if (!this.cpath.t && !this.cq?.trim() && !this.cRar && !this.cEpoch && !this.cWorld && !this.cRanks?.length) {
+      return `<div class="sy-reserve"><h2>[ Catalogue ]</h2><p>Choisis une catégorie ou recherche un objet.</p>
+        <div>${catTree().types.map(t=>action("cPath","diamond",t.label||t.name,`data-t="${esc(t.id)}"`)).join("")}</div></div>`;
+    }
     const list = this.catBase(true);
     const buckets = new Map();
     for (const e of list) {
@@ -220,25 +246,15 @@ export class ShopApp extends ApplicationV2 {
     const keys = [...buckets.keys()].sort((a,b) => group === "world" ? byWorld({origin:a},{origin:b}) :
       group === "epoch" ? epoIdx(a) - epoIdx(b) : rankIdx(b) - rankIdx(a));
     const top = `<div class="or-title">${this.crumbsHTML()}<span>${fmtFull(list.length)} objets</span></div>`;
-    const show = this.cShow ||= {};
-    this.cBase = keys.length===1 ? 48 : 12;
-    // Un nombre borné de cartes est monté, y compris si un monde a des centaines d'origines.
-    const size = this.catalogGroups || 12;
-    const sections = keys.slice(0,size).map(key => {
-      const items = this.sortCat(buckets.get(key));
-      const id = group+"|"+key, n = show[id] || this.cBase;
-      const rows = items.slice(0,n).map(e => ({ref:"c:"+e.id,e,price:Number(e.price)||0}));
-      return `<section class="or-block"><div class="or-title"><h2>${group==="rank"?"Rang ":""}${esc(key || "Non précisé")}</h2><span>${fmtFull(items.length)}</span></div>
-        ${this.grid(rows,game.user.isGM)}
-        ${items.length>n ? action("cMore","plus","Afficher la suite",`data-v="${esc(id)}"`) : ""}</section>`;
-    }).join("");
-    return top + (sections || empty("Aucun objet trouvé.") + action("reset","rotate-left","Tout effacer")) +
-      (keys.length>size ? action("cGroups","plus","Autres groupes") : "");
+    const sorted=keys.flatMap(key=>this.sortCat(buckets.get(key)));
+    const rows=sorted.map(e=>({ref:"c:"+e.id,e,price:Number(e.price)||0}));
+    return top + (this.paged(rows,12,game.user.isGM) || empty("Aucun objet trouvé.") + action("reset","rotate-left","Tout effacer"));
   }
 
   details(s) {
     const row = this.selectRow;
     const cart = this.drawer==="cart";
+    if (this.stage && !cart && this.drawer!=="detail") return showcase(this, row);
     const head = `<header class="or-dhead"><span>${cart?"Panier":row?.doc?"Inventaire":"Fiche de l’objet"}</span>
       ${action("dismiss","xmark","Fermer",cart?"":'class="or-dismiss"',true)}</header>`;
     if (cart) return head + this.basketHTML();
@@ -249,13 +265,15 @@ export class ShopApp extends ApplicationV2 {
       controls = action("sheet","book-open","Fiche d’origine");
       if (eq) controls += action("equip","shield-halved",eq.active ? "Déséquiper" : "Équiper",`data-item="${esc(doc.id)}" class="or-primary"`);
     } else if (game.user.isGM) {
+      const world=worldItemLabel(e);
+      if (world) controls += action("world","box",world,'class="sy-model"');
       if (!e.missing && !it?.tag) controls += action("give","gift","Donner");
       if (!it) controls += action("add","plus","Au rayon",'class="or-primary"');
       if (it) {
         controls += action("editOffer","sliders","Offre") + action("verify","check","Vérifier",`aria-pressed="${!!it.verified}"`,true)
           + action("rmItem","xmark","Retirer du rayon","",true);
       }
-      if (!e.missing && !it?.tag) controls += action("editObject","pen",e.direct?"Ouvrir la source":"Modifier l’objet","",true);
+      if (!e.missing && !it?.tag && !(world && e.direct && !e.src?.startsWith("Compendium."))) controls += action("editObject","pen",e.direct?"Ouvrir la source":"Modifier l’objet","",true);
       if (!it) controls += action("delEntry","trash",e.cosm?"Masquer":"Retirer du catalogue","",true);
     }
     const footer = !it && !doc ? `<div class="or-total"><span>Valeur</span>${gold(row.price,true)}</div>` : "";
@@ -267,7 +285,7 @@ export class ShopApp extends ApplicationV2 {
   }
   checkout(r) {
     const buyer = this.buyer;
-    if (this.compose || !this.onSale.has(r.it.k)) return "";
+    if (!this.stage || !this.onSale.has(r.it.k)) return "";
     if (!buyer) return '<div class="or-note">Choisis un personnage pour acheter.</div>';
     const msg = r.reason || (!this.shoppingAllowed ? "Consultation uniquement" : "");
     if (msg) return `<div class="or-note">${ic("lock")} ${esc(msg)}</div>`;
@@ -316,15 +334,17 @@ export class ShopApp extends ApplicationV2 {
     if (!detail) return;
     const sc=detail.querySelector("[data-scroll]"), y=reset ? 0 : sc?.scrollTop || 0;
     root.dataset.drawer=this.drawer || "";
-    detail.innerHTML=this.details(shop());
+    if (!this.stage || !["nav","find"].includes(this.drawer) || !detail.querySelector(".sy-focus")) detail.innerHTML=this.details(shop());
+    if (this.drawer==="find") root.querySelector(".sy-find input")?.focus({preventScroll:true});
     const next=detail.querySelector("[data-scroll]");
     if (next) next.scrollTop=y;
     for (const card of root.querySelectorAll(".or-item")) card.setAttribute("aria-pressed", String(card.dataset.ref===this.focused));
   }
   select(ref) {
+    if(this.busy) return;
     const row=this.liveRows.get(ref);
     if (!row) return;
-    this.focused=ref; this.selectRow=row; this.drawer="detail"; this.qty=1;
+    this.focused=ref; this.selectRow=row; this.drawer=this.stage?"":"detail"; this.qty=1;
     this.patchDetails(true);
   }
   async purchase(lines, cart) {
@@ -348,6 +368,7 @@ export class ShopApp extends ApplicationV2 {
     const l=this.cart.find(x=>x.k===line);
     const max=l ? this.onSale.get(l.k)?.max : this.selectRow?.max;
     const amount=clamp(delta ? (l ? l.q : this.qty) + delta : el.value,max);
+    if (!delta && (l ? l.q : this.qty)===amount) return amount;
     if (l) l.q=amount; else this.qty=amount;
     // La frappe ne doit remplacer ni le champ actif, ni le bouton sous le pointeur.
     if (!delta) {
@@ -357,7 +378,7 @@ export class ShopApp extends ApplicationV2 {
         const updated = fresh.content.querySelectorAll(selector);
         current.querySelectorAll(selector).forEach((node, i) => {
           if (!updated[i]) return;
-          node.innerHTML = updated[i].innerHTML;
+          if (node.innerHTML!==updated[i].innerHTML) node.innerHTML = updated[i].innerHTML;
           if (node.tagName === "BUTTON") node.disabled = updated[i].disabled;
         });
       }
@@ -396,7 +417,7 @@ export class ShopApp extends ApplicationV2 {
   catBase(useRanks = true) { const T = catTree(); const p = this.cpath; const q = nrm(this.cq); const all = this.cAll && q;
     let L = db().items || [];
     if (!all && p.t) L = L.filter(e => e.t === p.t && (!p.f || T.famOf(e) === p.f) && (!p.c || e.cat === p.c) && (!p.s || e.sub === p.s));
-    if (q) L = L.filter(e => nrm(`${e.n} ${e.cat} ${e.sub} ${e.id}`).includes(q)); if (this.cRar) L = L.filter(e => e.rar === this.cRar); if (this.cWorld || this.cEpoch) L = L.filter(e => passWE(e, this.cWorld, this.cEpoch));
+    if (q) L = L.filter(e => searchKey(e).includes(q)); if (this.cRar) L = L.filter(e => e.rar === this.cRar); if (this.cWorld || this.cEpoch) L = L.filter(e => passWE(e, this.cWorld, this.cEpoch));
     if (useRanks && this.cRanks?.length) L = L.filter(e => this.cRanks.includes(e.rang)); return L; }
   sortCat(L) { const by = { priceA: (x, y) => (Number(x.price) || 0) - (Number(y.price) || 0), priceD: (x, y) => (Number(y.price) || 0) - (Number(x.price) || 0), rar: (x, y) => rarIdx(y.rar) - rarIdx(x.rar) || String(x.n).localeCompare(String(y.n), "fr"), world: (x, y) => byWorld(x, y) || byEpoch(x, y) || String(x.n).localeCompare(String(y.n), "fr"), epoch: (x, y) => byEpoch(x, y) || byWorld(x, y) || String(x.n).localeCompare(String(y.n), "fr") }[this.cSort]; return L.slice().sort(by || ((x, y) => String(x.n).localeCompare(String(y.n), "fr"))); }
   treeHTML(compact = false) { const T = catTree(); const p = this.cpath; const open = this.cOpen ||= new Set(lsGet("cOpen", []));
@@ -433,11 +454,11 @@ export class ShopApp extends ApplicationV2 {
       <button type="button" class="bq-b" data-a="reset">Effacer</button>
     </div>`;
   }
-  composeLeftHTML() { const s = shop(); const L = this.sortCat(this.catBase(true)).sort((x, y) => rankIdx(x.rang) - rankIdx(y.rang)); const show = L.slice(0, this.cN || 60);
+  composeLeftHTML() { const s = shop(); const chosen=this.cpath.t || this.cq?.trim(); const L = chosen ? this.sortCat(this.catBase(true)) : []; const show = L.slice(0, this.cN || 24);
     return `<aside class="bq-src"><div class="bq-srch"><label class="bq-search wide"><i class="fa-solid fa-magnifying-glass"></i><input type="search" data-k="cq" value="${esc(this.cq || "")}" placeholder="Chercher dans le catalogue…"></label>
-      ${this.crumbsHTML()}<small>${L.length.toLocaleString("fr-FR")} objets · clique ou glisse vers un rayon</small></div>${this.treeHTML(true)}
+      ${this.crumbsHTML()}<small>${chosen ? L.length.toLocaleString("fr-FR")+" objets · clique ou glisse vers un rayon" : "Choisis une catégorie ou saisis un nom."}</small></div>${this.treeHTML(true)}
       <div class="bq-srcl">${show.map(e => { const inB = blocksWith(s, e.id)[0]; return `<div class="bq-src-it${inB ? " used" : ""}" draggable="true" tabindex="0" role="button" data-a="stockFromList" data-id="${esc(e.id)}" style="--rc:${rankColor(e.rang)}"><span class="rk">${esc(e.rang)}</span><b>${esc(e.n)}</b><small>${esc(e.sub || e.cat || "")}</small><em>${fmtShort(e.price)}</em>${inB ? `<i class="fa-solid fa-store" data-tooltip="Déjà dans « ${esc(inB.name)} »"></i>` : ""}</div>`; }).join("")}
-      ${L.length > show.length ? `<button class="bq-more-btn" data-a="srcMore">+ ${Math.min(60, L.length - show.length)}</button>` : ""}</div></aside>`; }
+      ${L.length > show.length ? `<button class="bq-more-btn" data-a="srcMore">+ ${Math.min(24, L.length - show.length)}</button>` : ""}</div></aside>`; }
 
   /* ── affichage : on garde le bandeau, le décor, le défilement et la saisie en cours ── */
   _replaceHTML(html, content) {
@@ -448,8 +469,8 @@ export class ShopApp extends ApplicationV2 {
     for (const [k, n] of Object.entries(keep)) { const ph = content.querySelector(`[data-keep="${k}"]`); if (ph) ph.replaceWith(n); }
     if (this._resetScroll) { this._resetScroll = false; delete sc[this.tab]; } content.querySelectorAll("[data-scroll]").forEach(n => { if (sc[n.dataset.scroll]) n.scrollTop = sc[n.dataset.scroll]; }); const tr = content.querySelector(".bq-tree"); if (tr && this._treeTop != null) tr.scrollTop = this._treeTop; const sl = content.querySelector(".bq-srcl"); if (sl) sl.scrollTop = src;
     if (fk) { const i = content.querySelector(`[data-k="${fk.k}"]`); if (i) { i.focus(); try { i.setSelectionRange(fk.s, fk.s); } catch (e) { console.debug("last-horizon-catalogue", e); } } }
-    this.bind(content); this.fillTicker(content);
-    if (!fk && this.drawer) {
+    this.waitPointer=false; this.bind(content); this.fillTicker(content);
+    if (!fk && this.drawer && this.drawer!=="find") {
       const closer=content.querySelector(this.drawer==="nav" ? ".or-nav [data-a=dismiss]" : ".or-dhead [data-a=dismiss]");
       if (closer?.offsetWidth) closer.focus({preventScroll:true});
     }
@@ -458,12 +479,16 @@ export class ShopApp extends ApplicationV2 {
     const txt = this.news.map(n => `<span>${esc(n)}</span>`).join(`<i>◆</i>`); t.innerHTML = `<div class="tk-lbl"><i class="fa-solid fa-satellite-dish"></i>FLUX COSMIQUE</div><div class="tk-win"><div class="tk-run" style="--dur:${Math.max(60, this.news.join(" ").length / 9)}s">${txt}<i>◆</i>${txt}<i>◆</i></div></div>`; }
   _onFirstRender() { this._lv = null; this.checkLevel(); }
   _onClose() {
+    clearTimeout(_rt);
     ShopApp.instance = null;
     clearTimeout(this.searchTimer);
     this.closeMenu?.();
   }
   bind(c) {
     const root = c.querySelector(".orbis");
+    root.addEventListener("pointerdown",()=>{ this.waitPointer=true; });
+    const released=()=>{ this.waitPointer=false; };
+    for (const event of ["pointerup","pointercancel","pointerleave"]) root.addEventListener(event,released);
     const dispatch = (a,b,ev) => this.act(a,b,ev).catch(error => {
       console.error(MOD,error);
       ui.notifications.error("Action interrompue. Vérifie le personnage et la disponibilité de l’objet.");
@@ -483,6 +508,14 @@ export class ShopApp extends ApplicationV2 {
       else this.select(card.dataset.ref);
     });
     root.addEventListener("keydown",ev=>{
+      if (this.stage && ev.target.matches(".sy-slot") && ["ArrowRight","ArrowLeft"].includes(ev.key)) {
+        const next=ev.key==="ArrowRight" ? ev.target.nextElementSibling : ev.target.previousElementSibling;
+        if (next?.dataset.ref) { ev.preventDefault(); this.select(next.dataset.ref); next.focus(); }
+        return;
+      }
+      if (ev.key==="Enter" && this.drawer==="find" && ev.target.matches("[data-k=q]")) {
+        ev.preventDefault(); clearTimeout(this.searchTimer); this.drawer=""; this.page=0; this.q=ev.target.value; this.render(); return;
+      }
       if (ev.key==="Escape" && this.drawer) {
         ev.preventDefault(); ev.stopPropagation(); this.drawer=""; this.patchDetails();
       }
@@ -528,26 +561,39 @@ export class ShopApp extends ApplicationV2 {
   async link(bid,uuid) {
     const key=uuid ? await linkSource(bid,uuid) : await pickSource(bid);
     if (!key || typeof key!=="string") return;
-    this.aisle=bid; this.collapsed.delete(bid); this.focused="o:"+key; this.qty=1;
-    this.q=""; this.f=defaultFilters(); this.drawer="detail";
+    this.aisle=bid; this.focused="o:"+key; this.qty=1;
+    this.q=""; this.f=defaultFilters(); this.drawer=""; this.page=0; this.seek=true;
     this.render();
   }
 
   async field(k, el) { const v = el.type === "checkbox" ? el.checked : el.value;
+    if (k==="rayon") {this.aisle=v; this.q=""; this.page=0; this.drawer=""; this.focused=""; return this.render();}
+    if (k !== "viewAs") this.page=0;
     if (k === "iq") { this.iq=v; return this.render(); }
     if (k === "q") { this.q = v; return this.render(); } if (k === "actor") { this.actorId = v; this.drawer=""; this.cart = []; return this.render(); } if (k === "viewAs") { this.viewAs = v; this.actorId = v; this.drawer=""; this.cart = []; return this.render(); }
     if (k === "fType") this.f.type = v; else if (k === "fRar") this.f.rar = v; else if (k === "fWorld") this.f.world = v; else if (k === "fEpoch") this.f.epoch = v; else if (k === "fSort") this.f.sort = v; else if (k === "fAfford") this.f.afford = v;
-    else if (k === "cq") { this.cq = v; this.cShow = {}; this.cN = 60; } else if (k === "cRar") { this.cRar = v; this.cShow = {}; } else if (k === "cWorld") { this.cWorld = v; this.cShow = {}; } else if (k === "cEpoch") { this.cEpoch = v; this.cShow = {}; } else if (k === "cGroup") { this.cGroup = v; lsSet("cGroup", v); this.cShow = {}; } else if (k === "cSort") { this.cSort = v; }
+    else if (k === "cq") { this.cq = v; this.cShow = {}; this.cN = 24; } else if (k === "cRar") { this.cRar = v; this.cShow = {}; } else if (k === "cWorld") { this.cWorld = v; this.cShow = {}; } else if (k === "cEpoch") { this.cEpoch = v; this.cShow = {}; } else if (k === "cGroup") { this.cGroup = v; lsSet("cGroup", v); this.cShow = {}; } else if (k === "cSort") { this.cSort = v; }
     this.render(); }
   async act(a,el,ev) {
     const s=shop(), bid=el.closest("[data-b]")?.dataset.b, k=el.closest("[data-k]")?.dataset.k;
     const row=this.selectRow, gmApi=()=>import("./shop-gm.js");
     if (this.busy && !["dismiss","menu"].includes(a)) return;
+    if (["tab","aisle","family","reset","cPath","fRank","fReset","cRank","cAll","cRankClr","cTog","pickWorld"].includes(a)) this.page=0;
     switch(a) {
-      case "tab": this.tab=el.dataset.v; this.drawer=""; this.focused=""; return this.render();
-      case "aisle": case "family": this[a]=el.dataset.v; this.drawer=""; this.focused=""; this._resetScroll=true; return this.render();
+      case "inspect": this.drawer="detail"; return this.patchDetails(true);
+      case "find": this.drawer=this.drawer==="find"?"":"find"; await this.render(); this.element.querySelector(".sy-find input")?.focus(); return;
+      case "result": this.aisle=el.dataset.v; this.drawer=""; this.page=0; this.focused=""; return this.render();
+      case "page": this.page=Number(el.dataset.v); this.focused=""; this._resetScroll=true; return this.render();
+      case "world": {
+        if (!game.user.isGM || !row || !worldItemLabel(row.e)) return;
+        el.disabled=true;
+        try { await worldItem(row.e); } finally { if (this.rendered) this.render(); }
+        return;
+      }
+      case "tab": this.tab=el.dataset.v; this.compose=false; this.showF=false; this.drawer=""; this.focused=""; return this.render();
+      case "aisle": case "family": this[a]=el.dataset.v; if (a==="aisle") {this.q=""; this.f=defaultFilters();} this.drawer=""; this.focused=""; this._resetScroll=true; return this.render();
       case "dismiss": this.drawer=""; return this.patchDetails(true);
-      case "menu": this.drawer="nav"; return this.patchDetails();
+      case "menu": this.drawer=this.drawer==="nav" ? "" : "nav"; return this.stage ? this.render() : this.patchDetails();
       case "source": if(game.user.isGM) return this.link(bid); return;
       case "sync": if(game.user.isGM) return refreshSources(); return;
       case "sheet": return row?.doc?.sheet?.render({force:true});
@@ -575,22 +621,31 @@ export class ShopApp extends ApplicationV2 {
       }
       case "buy": if (row?.it && !row.reason && this.offerQuote?.k===row.it.k) return this.purchase([this.offerQuote],false); return;
       case "pay": return this.purchase(this.cartQuotes,true);
-      case "cGroups": this.catalogGroups=(this.catalogGroups||12)+12;return this.render();
-      case "reset": this.q=this.cq=this.iq=""; this.f=defaultFilters(); this.cWorld=this.cRar=this.cEpoch=""; this.cRanks=[]; this._cp=null; this.cShow={}; return this.render();
+      case "reset": this.drawer=""; this.q=this.cq=this.iq=""; this.f=defaultFilters(); this.cWorld=this.cRar=this.cEpoch=""; this.cRanks=[]; this._cp=null; this.cShow={}; return this.render();
       case "pickWorld": { const v = await pickWorld(this.cWorld, db()); if (v === undefined || v === (this.cWorld || "")) return; this.cWorld = v; this.cShow = {}; return this.render(); }
       case "filters": this.showF = !this.showF; return this.render();
       case "view": this.view = el.dataset.v; lsSet("view", this.view); return this.render();
       case "fRank": { const v = el.dataset.v; this.f.ranks = this.f.ranks.includes(v) ? this.f.ranks.filter(x => x !== v) : [...this.f.ranks, v]; return this.render(); }
-      case "fReset": this.f = { ranks: [], type: "", sort: "rank", afford: false, rar: "", world: "", epoch: "" }; return this.render();
-      case "cRank": { const v = el.dataset.v; this.cRanks ||= []; this.cRanks = this.cRanks.includes(v) ? this.cRanks.filter(x => x !== v) : [...this.cRanks, v]; this.cN = 60; return this.render(); }
+      case "fReset": this.q=""; this.f = { ranks: [], type: "", sort: "rank", afford: false, rar: "", world: "", epoch: "" }; return this.render();
+      case "cRank": { const v = el.dataset.v; this.cRanks ||= []; this.cRanks = this.cRanks.includes(v) ? this.cRanks.filter(x => x !== v) : [...this.cRanks, v]; this.cN = 24; return this.render(); }
       case "cRankClr": this.cRanks = []; return this.render();
       case "cAll": this.cAll = !this.cAll; return this.render();
+      case "newInAisle": {
+        const name = s.blocks.find(b=>b.id===bid)?.name;
+        if (!game.user.isGM || !name) return;
+        const created = await (await gmApi()).newEntry({aisle:name});
+        if (!created?.id) return;
+        const key = await this.addTo(bid, created.id);
+        if (!key || typeof key!=="string") return;
+        this.q=""; this.f=defaultFilters(); this.aisle=bid; this.focused="o:"+key; this.seek=true;
+        return this.render();
+      }
       case "newEntry": return (await gmApi()).newEntry({ ...this.cpath });
       case "delEntry": return (await gmApi()).delEntry(el.closest("[data-id]").dataset.id);
       case "cMore": { this.cShow ||= {}; this.cShow[el.dataset.v] = (this.cShow[el.dataset.v] || this.cBase || 48) + 84; return this.render(); }
       case "cTog": { const a2 = el.closest("[data-t]"); const d2 = a2.dataset; const k2 = d2.c ? `t|${d2.t}|c|${d2.c}` : d2.f ? `t|${d2.t}|${d2.f}` : `t|${d2.t}`; const o = this.cOpen ||= new Set(); if (o.has(k2)) o.delete(k2); else o.add(k2); lsSet("cOpen", [...o]);
         const p = this.cpath; if (!o.has(k2) && p.t === d2.t && (!d2.f || p.f === d2.f) && (!d2.c || p.c === d2.c)) { if (d2.c) p.s = ""; else if (d2.f) { p.c = ""; p.s = ""; } else { p.f = ""; p.c = ""; p.s = ""; } this._cp = { ...p, ...(d2.c ? {} : d2.f ? { f: d2.f } : { t: d2.t }) }; } return this.render(); }
-      case "cPath": { if (!this.compose || this.tab!=="shop") this.drawer=""; if (ev.target.closest('[data-a="cTog"]')) return; const d2 = el.dataset; this._cp = { t: d2.t || "", f: d2.f || "", c: d2.c || "", s: d2.s || "" }; this.cShow = {}; this.cN = 60;
+      case "cPath": { if (!this.compose || this.tab!=="shop") this.drawer=""; if (ev.target.closest('[data-a="cTog"]')) return; const d2 = el.dataset; this._cp = { t: d2.t || "", f: d2.f || "", c: d2.c || "", s: d2.s || "" }; this.cShow = {}; this.cN = 24;
         const o = this.cOpen ||= new Set(); if (d2.t) o.add(`t|${d2.t}`); if (d2.f) o.add(`t|${d2.t}|${d2.f}`); if (d2.c) o.add(`t|${d2.t}|c|${d2.c}`); lsSet("cOpen", [...o]);
         const sc = this.element?.querySelector('[data-scroll="cat"]'); if (sc) sc.scrollTop = 0; this._resetScroll = true; return this.render(); }
       case "stockFromList": {
@@ -599,9 +654,9 @@ export class ShopApp extends ApplicationV2 {
         if (target) { this.drawer=""; return this.addTo(target,id); }
         return;
       }
-      case "srcMore": this.cN += 60; return this.render();
-      case "collapse": if (ev.target.closest(".bq-bgm")) return; if (this.collapsed.has(bid)) this.collapsed.delete(bid); else this.collapsed.add(bid); lsSet("collapsed", [...this.collapsed]); return this.render();
-      case "compose": this.compose = !this.compose; this.drawer=""; return this.render();
+      case "srcMore": this.cN += 24; return this.render();
+      case "collapse": this.aisle=bid; this.page=0; this.focused=""; return this.render();
+      case "compose": this.page=0; this.compose = !this.compose; this.showF=false; this.drawer=""; return this.render();
       case "admin": return (await gmApi()).AdminApp.open();
       case "newBlock": return (await gmApi()).editBlock(null);
       case "editBlock": return (await gmApi()).editBlock(bid);
@@ -621,7 +676,14 @@ export class ShopApp extends ApplicationV2 {
     if (fromK) return editShop(x => { const f = findItem(x, fromK); const dest=x.blocks.find(y=>y.id===bid); if (!f || !dest || f.b===dest) return false; f.b.items = f.b.items.filter(y => y.k !== fromK); (dest.items ||= []).push(f.it); });
     if (other || blocksWith(s, id).some(b => b.id === bid)) return ui.notifications.warn(`« ${e.n} » est déjà dans le rayon « ${(other || s.blocks.find(b => b.id === bid)).name} ». Un objet ne peut être que dans un seul rayon.`);
     const st = Number.isFinite(Number(e.stock)) && e.stock !== null && e.stock !== "" ? Number(e.stock) : null;
-    await editShop(x => { const b = x.blocks.find(y => y.id === bid); if (!b || blocksWith(x,id).length || !entry(id)) return false; (b.items ||= []).push({ k: uid(), id, stock: st, max: st, limit: 0, pct: 0, deal: null, verified: false }); });
+    const key=uid();
+    const added = await editShop(async x => {
+      const b = x.blocks.find(y => y.id === bid);
+      if (!b || blocksWith(x,id).length || !entry(id)) return false;
+      (b.items ||= []).push({ k:key, ...await catalogOffer(e), stock:st, max:st, limit:0, pct:0, deal:null, verified:false });
+    });
+    if (!added) { ui.notifications.warn("Ajout annulé. Vérifie le rayon et les offres disponibles."); return; }
+    return key;
   }
 
   ctxMenu(card, ev) { document.getElementById("bq-ctx")?.remove(); const k = card.dataset.k; const f = k ? findItem(shop(), k) : null; const id = card.dataset.id || f?.it?.id; const e = id ? entry(id) : null;
@@ -641,9 +703,20 @@ export class ShopApp extends ApplicationV2 {
 }
 
 /* ── rafraîchissements ── */
-let _rt = 0; const soon = () => { clearTimeout(_rt); _rt = setTimeout(() => { const a = ShopApp.instance; if (a?.rendered) a.render(); }, 120); };
+let _rt = 0;
+const soon = () => {
+  clearTimeout(_rt);
+  _rt = setTimeout(() => {
+    const a=ShopApp.instance;
+    if (!a?.rendered || a.busy) return;
+    if (a.waitPointer) { soon(); return; }
+    const editing=a.element?.querySelector("[data-qty]:focus");
+    if (editing) { editing.addEventListener("blur",soon,{once:true}); return; }
+    a.render();
+  },120);
+};
 Hooks.on("manhwaSeason", () => soon());
 Hooks.on("updateSetting", st => { if ([`${MOD}.shop`, "manhwa-sheet.gmGroups", `${MOD}.delta`, `${MOD}.tickerOn`, `${MOD}.catalogPublic`, `${MOD}.lockedMode`].includes(st.key)) soon(); if (st.key === `${MOD}.ticker`) { const a = ShopApp.instance; if (a) { a.news = null; a.element?.querySelector(".bq-ticker")?.removeAttribute("data-on"); soon(); } } });
-Hooks.on("updateActor", (actor, ch) => { const a = ShopApp.instance; if (!a?.rendered) return; if (a.buyer?.id === actor.id || game.user.isGM) { if (a.buyer?.id === actor.id && foundry.utils.hasProperty(ch, `flags.${MOD}.shop.lv`)) a.checkLevel(); soon(); } });
-Hooks.on("createItem", it => { if (it.parent?.id === ShopApp.instance?.buyer?.id) soon(); }); Hooks.on("deleteItem", it => { if (it.parent?.id === ShopApp.instance?.buyer?.id) soon(); });
+Hooks.on("updateActor", (actor, ch) => { const a = ShopApp.instance; if (!a?.rendered) return; if (a.buyer?.id === actor.id) { if (a.buyer?.id === actor.id && foundry.utils.hasProperty(ch, `flags.${MOD}.shop.lv`)) a.checkLevel(); soon(); } });
+Hooks.on("createItem", it => { if (it.parent && it.parent.id === ShopApp.instance?.buyer?.id) soon(); }); Hooks.on("deleteItem", it => { if (it.parent && it.parent.id === ShopApp.instance?.buyer?.id) soon(); });
 Hooks.on("updateItem", it => { if (it.parent && it.parent.id===ShopApp.instance?.buyer?.id) soon(); });

@@ -324,3 +324,59 @@
 @container bqm-dialog (max-width: 370px) {
   .application.bqm-dialog .bqm-formbody :is(.r2,.r3,.r4,.tf-row) { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Sélecteur de la réserve commun aux rayons, aux tirages et au Signal */
+.application.bq-picker { max-height:100dvh; max-width:100vw; color-scheme:dark; }
+.application.bq-picker .window-content { container: bqm-pick / inline-size; background:#0b1524; color:#d5e7f8; }
+.bq-picker .pk { position:relative; isolation:isolate; grid-template-columns:clamp(170px,21cqw,248px) minmax(0,1fr); font-family:var(--font-primary,system-ui),sans-serif; }
+.bq-picker .pk [hidden] { display:none !important; }
+.bq-picker .pk * { min-width:0; box-sizing:border-box; }
+.bq-picker .pk :is(button,input,select) { font:500 13px/1.3 var(--font-primary,system-ui),sans-serif; color:#c8e8ff; border:1px solid #264768; background:#14263d; border-radius:4px; box-shadow:none; width:auto; }
+.bq-picker .pk button { padding:0 10px; height:34px; }
+.bq-picker .pk button:not(:disabled):hover,.bq-picker .pk button[aria-pressed=true] { border-color:#70d7ff; color:white; }
+.bq-picker .pk button:disabled { opacity:.4; }
+.bq-picker .pk button i { margin:0; }
+.bq-picker .pk-tree { background:#091322; }
+.bq-picker .pk-tn { font-size:12px; }
+.bq-picker .pk-tn span { white-space:normal; overflow-wrap:anywhere; }
+.bq-picker .pk-tn.s { padding-left:28px; }
+.bq-picker .pk-tn.t { letter-spacing:.03em; }
+.bq-picker .pk .pk-toggle { display:none; }
+.bq-picker .pk .pk-q input { width:100%; padding-inline-end:8px; }
+.bq-picker .pk .pk-facets>* { flex:1 1 0; max-width:100%; }
+.bq-picker .pk .pk-facets :is(select,.bq-wbtn) { width:100%!important; height:30px!important; padding:0 6px; background:#122239!important; border:1px solid #233e59!important; text-overflow:ellipsis; overflow:hidden; }
+.bq-picker .pk-ranks a { min-width:24px; flex:auto; font:600 11px/1 var(--font-primary,system-ui); }
+.bq-picker .pk-info { flex-wrap:wrap; gap:5px 16px; font:500 12px/1.4 var(--font-primary,system-ui); color:#aabed2; }
+.bq-picker .pk-n { margin-right:auto; }
+.bq-picker .pk-pages,.bq-picker .pk-pagesel { display:flex; gap:8px; align-items:center; }
+.bq-picker .pk-pages :is(button,input) { width:28px; min-height:0; height:27px; padding:0; }
+.bq-picker .pk-pages input { width:46px; text-align:center; appearance:textfield; }
+.bq-picker .pk-pages input::-webkit-inner-spin-button { appearance:none; }
+.bq-picker .pk-grid { grid-template-columns: repeat(auto-fill,minmax(min(126px,100%),1fr)); }
+.bq-picker .pk-card { border-radius:4px; background:linear-gradient(180deg,#0d1d32,#101d30); }
+.bq-picker .pk-card .nm { display:block; font:600 13px/1.22 var(--font-primary,system-ui); overflow-wrap:anywhere; }
+.bq-picker .pk-card .pic { display:grid;place-items:center;position:relative;background:radial-gradient(ellipse at center,color-mix(in srgb,var(--rr) 16%,transparent),transparent 74%); }
+.bq-picker .pk-card .pic .or-sprite { position:absolute; width:auto; height:98%; }
+.bq-picker .pk-card .pic>img { width:80%; height:80%; object-fit:contain; position:absolute; }
+.bq-picker .pk-blocks { grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr)); }
+.bq-picker .pk-blocks .pk-blk { overflow-wrap:anywhere; }
+.bq-picker .pk-tray .pk-sel { flex:none; }
+.bq-picker .pk-chips a { flex:none; }
+@container bqm-pick (max-width:760px) {
+  .bq-picker .pk { grid-template-columns:minmax(0,1fr); }
+  .bq-picker .pk .pk-toggle { display:inline-flex; align-items:center; }
+  .bq-picker .pk .pk-tree { display:none; position:absolute; inset:50px 0 0; z-index:5; }
+  .bq-picker .pk.tree-open .pk-tree { display:block; }
+}
+@container bqm-pick (max-width:480px) {
+  .bq-picker .pk-main { padding:7px; gap:6px; }
+  .bq-picker .pk-ranks { flex-wrap:nowrap; overflow-x:auto; }
+  .bq-picker .pk-ranks a { flex:none; padding:0 5px; height:24px; }
+  .bq-picker .pk-info { font-size:11.5px; gap:4px; }
+  .bq-picker .pk-pagesel { width:100%; justify-content:space-between; }
+  .bq-picker .pk-tray { min-height:31px; padding:4px 0; }
+  .bq-picker .pk .pk-bar button { padding:0 6px; }
+  .bq-picker .pk .pk-blkb { font-size:11px; }
+  .bq-picker .pk .pk-q input { padding-left:8px!important; font-size:12px; }
+  .bq-picker .pk .pk-q>i { display:none; }
+}

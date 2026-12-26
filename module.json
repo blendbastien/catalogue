@@ -1,8 +1,8 @@
 {
   "id": "last-horizon-catalogue",
-  "title": "Boutique - Manhwa (essai RPG)",
-  "description": "Boutique RPG pour Foundry VTT 13. Offres liées à des objets du monde ou des compendiums, catalogue, inventaire et gestion MJ. Version d’essai.",
-  "version": "4.0.0",
+  "title": "Boutique du Système – Manhwa (essai)",
+  "description": "Vitrine de six objets, modèles Foundry éditables et vente liée pour Manhwa Sheet. Essai 4.1 pour Foundry VTT 13.",
+  "version": "4.1.0",
   "authors": [
     {
       "name": "Bastien"
@@ -20,7 +20,8 @@
     "styles/catbg.css",
     "styles/boutique.css",
     "styles/orbis.css",
-    "styles/intendance.css"
+    "styles/intendance.css",
+    "styles/system-ui.css"
   ],
   "relationships": {
     "recommends": [
@@ -41,8 +42,8 @@
       }
     ]
   },
-  "manifest": "https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-rpg-4.0/module.json",
-  "download": "https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-rpg-4.0/distribution/last-horizon-catalogue.zip",
+  "manifest": "https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-systeme-4.1/module.json",
+  "download": "https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-systeme-4.1/distribution/last-horizon-catalogue.zip",
   "url": "https://github.com/blendbastien/catalogue",
   "socket": true
 }

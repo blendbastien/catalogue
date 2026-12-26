@@ -9,10 +9,17 @@ export const uid = () => foundry.utils.randomID(10);
 export const nrm = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
 /* ── montants : abrégés (10,2 M), le montant exact au survol ── */
-export const fmtFull = n => Math.round(Number(n) || 0).toLocaleString("fr-FR");
+// Réutiliser les deux formateurs pour toute la grille et ses prix.
+const whole = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
+const decimal = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+export const fmtFull = n => whole.format(Math.round(Number(n) || 0));
 export function fmtShort(n) {
-  n = Math.round(Number(n) || 0); const a = Math.abs(n); const f = (v, u) => `${(Math.round(v * 10) / 10).toLocaleString("fr-FR", { maximumFractionDigits: v < 100 ? 1 : 0 })} ${u}`;
-  if (a < 100000) return n.toLocaleString("fr-FR"); if (a < 1e6) return f(n / 1e3, "k"); if (a < 1e9) return f(n / 1e6, "M"); if (a < 1e12) return f(n / 1e9, "Md"); return f(n / 1e12, "B");
+  n = Math.round(Number(n) || 0);
+  const a = Math.abs(n);
+  if (a < 100000) return whole.format(n);
+  const [factor, suffix] = a < 1e6 ? [1e3, "k"] : a < 1e9 ? [1e6, "M"] : a < 1e12 ? [1e9, "Md"] : [1e12, "B"];
+  const v = n / factor;
+  return (v < 100 ? decimal : whole).format(Math.round(v * 10) / 10) + " " + suffix;
 }
 /** montant avec pièce d'or 3D */
 export const coin = (cur = "G") => `<i class="bq-coin" aria-hidden="true"><b>${esc(String(cur).slice(0, 1))}</b></i>`;
@@ -49,11 +56,17 @@ export function suiteSeasons() { const out = new Map(); const k = n => nrm(n);
 /* 3.7 — groupes : ce sont les Groupes MJ de la Fiche Manhwa (une seule liste pour la suite) dès que la Fiche les a repris */
 export const gmShared = () => { try { const M = globalThis.MANHWA; if (!M?.gmGroups) return false; return M.gmGroupsReady ? !!M.gmGroupsReady() : !!game.settings.get("manhwa-sheet", "gmGroupsMig"); } catch (e) { return false; } };
 const sharedGroups = () => { const G = globalThis.MANHWA.gmGroups; return G.list().map(g => ({ id: g.id, name: g.name, color: g.color, icon: g.icon, members: G.members(g) })); };
-export const shop = () => { const s = game.settings.get(MOD, "shop"); const o = s && typeof s === "object" ? foundry.utils.deepClone(s) : newShop();
+/* Le rendu ne modifie aucun rayon. La vue ne copie que la racine pour
+ * résoudre la saison et les groupes. L’API et les écritures restent isolées. */
+export function readShop() {
+  const s = game.settings.get(MOD, "shop");
+  const o = s && typeof s === "object" ? { ...s } : newShop();
   o.blocks ||= []; o.tags ||= []; o.groups ||= []; if (!Array.isArray(o.levels) || o.levels.length !== 10) o.levels = foundry.utils.deepClone(LEVELS_DEFAULT);
   if (gmShared()) o.groups = sharedGroups();
   if (o.event === "@world") { o.eventRaw = "@world"; o.event = o.eventResolved = (() => { try { return globalThis.MANHWA?.season?.()?.eventName || ""; } catch (e) { return ""; } })(); }   /* événement = celui de la saison du monde */
-  return o; };
+  return o;
+}
+export const shop = () => foundry.utils.deepClone(readShop());
 const SHOP_LOCK = `set:${MOD}.shop`;
 /** modifie la boutique (MJ) sous verrou ; fn(shop) rend false pour ne rien écrire */
 export async function editShop(fn) { if (!game.user.isGM) return false; return C.withLock(SHOP_LOCK, async () => { const s = shop(); const r = await fn(s); if (r === false) return false;
@@ -66,17 +79,35 @@ async function writeShop(s) {
 
 /* ── personnages ── */
 export const shopOf = a => ({ lv: 1, tags: [], bought: {}, ...(a?.flags?.[MOD]?.shop || {}) });
-export const levelOf = a => Math.max(1, Math.min(10, Number(shopOf(a).lv) || 1));
+export const levelOf = a => Math.max(1, Math.min(10, Number(a?.flags?.[MOD]?.shop?.lv) || 1));
 export const myActors = () => game.user.isGM ? game.actors.filter(a => a.type === "character" && a.hasPlayerOwner) : game.actors.filter(a => a.type === "character" && a.isOwner);
 export function hasShopSkill(a) { const want = nrm(game.settings.get(MOD, "shopSkill") || ""); if (!want) return true; return !!a?.items?.some(i => nrm(i.name) === want || i.flags?.[MOD]?.id === "SK-0001"); }
 /** étiquettes d'un personnage : données par le MJ ou achetées, plus celles liées à un titre / succès présent sur la fiche */
-export function tagsOf(a, s = shop()) { const own = new Set(shopOf(a).tags || []); for (const t of s.tags) if (t.title && a?.items?.some(i => nrm(i.name) === nrm(t.title))) own.add(t.id); return s.tags.filter(t => own.has(t.id)); }
-export const inGroup = (a, gid, s = shop()) => !!s.groups.find(g => g.id === gid)?.members?.includes(a?.uuid);
+export function tagsOf(a, s = readShop()) { const own = new Set(shopOf(a).tags || []); for (const t of s.tags) if (t.title && a?.items?.some(i => nrm(i.name) === nrm(t.title))) own.add(t.id); return s.tags.filter(t => own.has(t.id)); }
+export const inGroup = (a, gid, s = readShop()) => !!s.groups.find(g => g.id === gid)?.members?.includes(a?.uuid);
 
-/* ── catalogue : index rapide (la base est recopiée à chaque getDB) ── */
-let _db = null, _dbKey = null, _idx = null;
-export function db() { let k = ""; try { k = String(game.settings.get(MOD, "delta") || ""); } catch (e) { console.debug("last-horizon-catalogue", e); } if (_db && k === _dbKey) return _db; const d = C.getDB?.(); if (d) { _db = d; _dbKey = k; _idx = null; } return d || { items: [], ranks: [], rars: [], types: [], cats: [] }; }
-export const dbDirty = () => { _db = null; _idx = null; };
+/* L’index métier et les deux tables d’ordre ne vivent que pour la
+ * révision courante. Une édition du delta invalide aussi la grille des prix. */
+let _db = null, _dbKey = null, _idx = null, rankOrder, rarityOrder;
+const emptyDB = { items: [], ranks: [], rars: [], types: [], cats: [] };
+const positions = (rows, key) => {
+  const order = new Map();
+  for (const [i, row] of (rows || []).entries()) if (!order.has(row[key])) order.set(row[key], i);
+  return order;
+};
+export function db() {
+  const key = String(game.settings.get(MOD, "delta") || "");
+  if (_db && _dbKey === key) return _db;
+  const d = (C.snapshot || C.getDB)?.();
+  if (!d) return emptyDB;
+  _db = d; _dbKey = key; _idx = null; _grid = null;
+  rankOrder = positions(d.ranks, "id");
+  rarityOrder = positions(d.rars, "name");
+  return d;
+}
+export function dbDirty() {
+  _db = _dbKey = _idx = rankOrder = rarityOrder = _grid = null;
+}
 /* Index séparé. Le catalogue, le Signal et le Gacha gardent leurs propres
  * identifiants. Le lien disparaît quand la dernière offre est retirée. */
 let sourceSettings = null, sourceIndex = new Map();
@@ -99,9 +130,22 @@ export function entry(id) {
     const source = sourceById(id);
     if (source) return source;
   }
-  const d = db(); if (!_idx) { _idx = new Map(); for (const e of d.items || []) _idx.set(e.id, e); } return _idx.get(id) || null; }
-export const rankIdx = r => Math.max(0, (db().ranks || []).findIndex(x => x.id === r));
-export const rarIdx = r => { const i = (db().rars || []).findIndex(x => x.name === r); return i < 0 ? 0 : i; };
+  if (!_idx) {
+    const d = db();
+    if (!_db) return null;
+    _idx = new Map();
+    for (const e of d.items || []) _idx.set(e.id, e);
+  }
+  return _idx.get(id) || null;
+}
+export function rankIdx(r) {
+  if (!rankOrder) db();
+  return rankOrder?.get(r) ?? 0;
+}
+export function rarIdx(r) {
+  if (!rarityOrder) db();
+  return rarityOrder?.get(r) ?? 0;
+}
 /* 3.2 : couleurs d'affichage façon jeu vidéo (lisibles sur fond sombre) ; repli sur celles du catalogue */
 export const RANK_UI = { F: "#9aa6bf", E: "#58e08a", D: "#3fb4ff", C: "#9b7bff", B: "#ff6fb5", A: "#ff9a3c", S: "#ffd23f", SS: "#ff4d5e", SSS: "#ffe680" };
 export const RAR_UI = { "Ordinaire": "#8a93a6", "Commun": "#c9d1dd", "Commun+": "#8ff0b0", "Peu Commun": "#3ddc84", "Rare": "#3fb4ff", "Très Rare": "#6f7dff", "Épique": "#c06bff",
@@ -129,7 +173,7 @@ export const cosOwned = (a, e) => !!(a && e?.cosm && globalThis.MANHWA?.cosmetic
 export function catBg(e) { const v = CAT_BG[`${e?.t}|${e?.cat}`] || CAT_BG[Object.keys(CAT_BG).find(k => k.startsWith(`${e?.t}|`))] || ["dots", 210]; return { cls: `cbg cf-${v[0]}`, style: `--cbh:${v[1]}` }; }
 export const catIcon3d = (t, c) => { const sl = catSlug(t, c); return CAT_ICONS.has(sl) ? icon3d(sl) : ""; };
 /** niveau minimum pour un objet selon le tableau des niveaux (11 = jamais) */
-export function levelFor(e, s = shop()) { const r = rankIdx(e?.rang), q = rarIdx(e?.rar); for (let i = 0; i < s.levels.length; i++) { const L = s.levels[i]; if (r <= rankIdx(L.rank) && q <= rarIdx(L.rar)) return i + 1; } return 11; }
+export function levelFor(e, s = readShop()) { const r = rankIdx(e?.rang), q = rarIdx(e?.rar); for (let i = 0; i < s.levels.length; i++) { const L = s.levels[i]; if (r <= rankIdx(L.rank) && q <= rarIdx(L.rar)) return i + 1; } return 11; }
 
 /* ── prix : réduction de l'offre × promotion du bloc, puis offre groupée (« 2e à −50 % », « 2e offert », pack) ── */
 export function unitPrice(it, b) { const base = basePrice(it);
@@ -147,27 +191,31 @@ export function dealLabel(d) { if (!d?.k) return ""; const n = Number(d.n) || 2,
 export function promoLeft(p) { if (!p?.on) return ""; const d = Number(p.days) || 0, h = Number(p.hours) || 0; if (d > 1) return `${d} jours`; if (d === 1 && h) return `${h} h`; if (d === 1) return "Dernier jour"; return h ? `${h} h` : ""; }
 
 /* ── accès : bloc et objet pour un personnage ── */
-export function blockAccess(a, b, s = shop()) {
+export function blockAccess(a, b, s = readShop()) {
   if (game.user.isGM && !a) return { ok: true };
   if (b.hidden) return { ok: false, why: "hidden", silent: true };
   if (b.event && nrm(b.event) !== nrm(s.event)) return { ok: false, why: "event", silent: true };
   const to = b.to || {}; if ((to.actors?.length || to.groups?.length) && !(to.actors || []).includes(a?.uuid) && !(to.groups || []).some(g => inGroup(a, g, s))) return { ok: false, why: "target", silent: true };
   const lv = levelOf(a); if ((Number(b.lv) || 1) > lv) return { ok: false, why: "lv", need: Number(b.lv) };
-  const own = new Set(tagsOf(a, s).map(t => t.id)); const miss = (b.tags || []).filter(t => !own.has(t)); if (miss.length) return { ok: false, why: "tag", tags: miss };
+  if (b.tags?.length) {
+    const own = new Set(tagsOf(a, s).map(t => t.id));
+    const miss = b.tags.filter(t => !own.has(t));
+    if (miss.length) return { ok: false, why: "tag", tags: miss };
+  }
   return { ok: true };
 }
-export function itemAccess(a, it, s = shop()) { if (it.tag || (game.user.isGM && !a)) return { ok: true }; const need = levelFor(entry(it.id), s); if (need > levelOf(a)) return { ok: false, why: "lv", need }; return { ok: true }; }
+export function itemAccess(a, it, s = readShop(), article = null) { if (it.tag || (game.user.isGM && !a)) return { ok: true }; const need = levelFor(article || entry(it.id), s); if (need > levelOf(a)) return { ok: false, why: "lv", need }; return { ok: true }; }
 /** blocs et objets visibles par un personnage (le MJ sans personnage voit tout) */
 export function visibleFor(a, s = shop(), mode = game.settings.get(MOD, "lockedMode")) {
   const out = [];
   for (const b of s.blocks) { const ba = blockAccess(a, b, s); if (!ba.ok && (ba.silent || mode === "hide")) continue;
     const items = []; for (const it of b.items || []) { const e = it.tag ? null : entry(it.id); if (!it.tag && (!e || e.missing)) { if (game.user.isGM && !a) items.push({ it, e, lock: null }); continue; }
-      const ia = ba.ok ? itemAccess(a, it, s) : ba; if (!ia.ok && mode === "hide") continue; items.push({ it, e, lock: ia.ok ? null : ia }); }
+      const ia = ba.ok ? itemAccess(a, it, s, e) : ba; if (!ia.ok && mode === "hide") continue; items.push({ it, e, lock: ia.ok ? null : ia }); }
     if (!items.length && !(game.user.isGM && !a)) continue; out.push({ b, lock: ba.ok ? null : ba, items }); }
   return out;
 }
 export const findItem = (s, k) => { for (const b of s.blocks) { const it = (b.items || []).find(x => x.k === k); if (it) return { b, it }; } return null; };
-export const blocksWith = (s, id) => s.blocks.filter(b => (b.items || []).some(x => x.id === id));
+export const blocksWith = (s, id) => s.blocks.filter(b => (b.items || []).some(x => x.id === id || (id && x.catalogId === id)));
 
 /* ── achat (exécuté chez le MJ, une opération à la fois) ── */
 /* Le montant présenté est une condition d'achat, jamais la source du prix.
@@ -178,7 +226,7 @@ export function quote(it, b, q) {
 }
 export async function buy(actor, lines) {
   if (!actor) return { ok: false, msg: "Aucun personnage." };
-  const current = shop();
+  const current = readShop();
   const order = lines.map(l => {
     const f = findItem(current, l.k);
     if (!f) return { k: l.k, q: l.q };
@@ -355,5 +403,8 @@ export function anomalies(s = shop()) {
 
 export function initShopData() {
   C.GM_HANDLERS.shopBuy = handleBuy;
-  Hooks.on("updateSetting", st => { if (st.key === `${MOD}.delta`) dbDirty(); if (st.key === `${MOD}.shop`) sourceSettings = null; });
+  for (const hook of ["createSetting", "updateSetting", "deleteSetting"]) Hooks.on(hook, st => {
+    if (st.key === `${MOD}.delta`) dbDirty();
+    if (st.key === `${MOD}.shop`) sourceSettings = null;
+  });
 }

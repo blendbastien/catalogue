@@ -162,23 +162,55 @@ export const BASE = [...G.map((t, i) => ({ id: `g${i}`, sc: "g", t })), ...S.map
 export const SCOPES = { g: "Galaxie", s: "Système solaire", p: "Planète", x: "Libre (texte fixe)" };
 
 /* lieux de la Carte Stellaire (sans Eos) */
-let _places = null;
+const emptyPlaces = { g: [], s: [], p: [] };
+let placesPromise;
+const isEos = name => /(^|\W)eos(\W|$)/i.test(nrm(name));
+const yieldFrame = () => globalThis.scheduler?.yield?.() || new Promise(resolve => setTimeout(resolve, 0));
+async function indexPlaces() {
+  const response = await fetch("modules/carte-stellaire-manhwa/data/universe.json");
+  if (!response.ok) throw new Error("Carte stellaire indisponible (" + response.status + ")");
+  const universe = await response.json();
+  const result = { g: [], s: [], p: [] };
+  let processed = 0;
+  for (const galaxy of Object.values(universe.gal || {})) {
+    if (!galaxy?.n || isEos(galaxy.n) || isEos(galaxy.id)) continue;
+    const g = galaxy.n;
+    result.g.push({ g });
+    for (const system of galaxy.systems || []) {
+      if (!system?.n || isEos(system.n)) continue;
+      const s = system.n;
+      result.s.push({ g, s });
+      for (const p of system.planets || []) {
+        // Laisser le navigateur répondre aux entrées pendant l’indexation.
+        if (++processed % 512 === 0) await yieldFrame();
+        if (!p?.n || isEos(p.n)) continue;
+        result.p.push({ g, s, p: p.n });
+        for (const moon of p.moons || []) if (moon?.n && !isEos(moon.n)) result.p.push({ g, s, p: moon.n });
+      }
+    }
+  }
+  return result;
+}
 export async function places() {
-  if (_places) return _places; _places = { g: [], s: [], p: [] };
-  const mod = game.modules.get("carte-stellaire-manhwa"); if (!mod?.active) return _places;
-  try { const u = await (await fetch(`modules/carte-stellaire-manhwa/data/universe.json`)).json(); const isEos = n => /(^|\W)eos(\W|$)/i.test(nrm(n));
-    for (const g of Object.values(u.gal || {})) { if (!g?.n || isEos(g.n) || isEos(g.id)) continue; _places.g.push({ g: g.n });
-      for (const s of g.systems || []) { if (!s?.n || isEos(s.n)) continue; _places.s.push({ g: g.n, s: s.n });
-        for (const p of s.planets || []) { if (!p?.n || isEos(p.n)) continue; _places.p.push({ g: g.n, s: s.n, p: p.n }); for (const m of p.moons || []) if (m?.n && !isEos(m.n)) _places.p.push({ g: g.n, s: s.n, p: m.n }); } } }
-  } catch (e) { console.warn(MOD, "lieux de la Carte Stellaire introuvables", e); }
-  return _places;
+  if (!game.modules.get("carte-stellaire-manhwa")?.active) return emptyPlaces;
+  // Deux ouvertures simultanées attendent le même index complet.
+  if (!placesPromise) placesPromise = indexPlaces().catch(err => {
+    console.warn(MOD, "lieux de la Carte Stellaire introuvables", err);
+    return emptyPlaces;
+  });
+  return placesPromise;
 }
 export const tickerCfg = () => ({ custom: [], off: [], ...(game.settings.get(MOD, "ticker") || {}) });
 export const allMessages = () => { const c = tickerCfg(); return [...BASE, ...(c.custom || [])]; };
 /** n messages tirés au hasard, lieux remplis */
 export async function pick(n = 14) {
-  const pl = await places(); const c = tickerCfg(); const off = new Set(c.off || []);
-  const pool = allMessages().filter(m => !off.has(m.id) && (m.sc === "x" || (pl[m.sc] || []).length)); if (!pool.length) return [];
+  if (!(n > 0)) return [];
+  const c = tickerCfg();
+  const off = new Set(c.off || []);
+  const enabled = [...BASE, ...(c.custom || [])].filter(m => !off.has(m.id));
+  const pl = enabled.some(m => m.sc !== "x") ? await places() : emptyPlaces;
+  const pool = enabled.filter(m => m.sc === "x" || pl[m.sc]?.length);
+  if (!pool.length) return [];
   const out = []; for (let i = 0; i < n; i++) { const m = pool[Math.floor(Math.random() * pool.length)]; const L = m.sc === "x" ? {} : pl[m.sc][Math.floor(Math.random() * pl[m.sc].length)];
     out.push(String(m.t).replace(/\{g\}/g, L.g || "").replace(/\{s\}/g, L.s || "").replace(/\{p\}/g, L.p || "")); }
   return [...new Set(out)];

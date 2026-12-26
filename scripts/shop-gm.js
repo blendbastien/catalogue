@@ -1,3 +1,4 @@
+import { worldItem, worldItemLabel, catalogOffer } from "./sources.js";
 /* Boutique 4.0 — outils du MJ : rayons, offres, objets du catalogue, et la fenêtre « Gestion de la Boutique »
  * (personnages, étiquettes, groupes, niveaux, historique, contrôle des prix, bandeau, options, Signal Quotidien). */
 import { picOrIcon, gmShared, suiteSeasons, hasShopSkill, unitPrice, totalPrice, basePrice } from "./shop-data.js";
@@ -279,7 +280,8 @@ export class AdminApp extends ApplicationV2 {
           <div class="bqm-price">${amount < basePrice(it) ? `<s>${fmtShort(basePrice(it))}</s>` : ""}${missing ? "—" : `${fmtFull(amount)} ${esc(cur())}`}</div>
           <span class="bqm-qty${soldOut(it) ? " bqm-alert" : ""}">${current}</span>
           <div class="bqm-buttons">${gmButton("stockOffer","sliders","Offre","sm")}
-          ${e && !e.cosm ? gmButton("stockEntry", e.direct ? "arrow-up-right-from-square" : "pen", e.direct ? "Ouvrir l’objet Foundry" : "Modifier le catalogue", "sm", true) : ""}
+          ${worldItemLabel(e) ? gmButton("stockWorld", "box", worldItemLabel(e), "sm", true) : ""}
+          ${e && !e.cosm && (!e.direct || !worldItemLabel(e)) ? gmButton("stockEntry", e.direct ? "arrow-up-right-from-square" : "pen", e.direct ? "Ouvrir l’objet Foundry" : "Modifier le catalogue", "sm", true) : ""}
           ${gmButton("stockRemove","xmark","Retirer cette offre","sm bqm-danger",true)}</div>
         </article>`);
       }
@@ -401,17 +403,17 @@ export class AdminApp extends ApplicationV2 {
         const ids = await (await import("./picker.js")).pickEntries({ title: "Ajouter au rayon", multi: true, blocks: false });
         if (!ids?.length) return;
         let skipped = 0;
-        await editShop(s => {
+        await editShop(async s => {
           const b = s.blocks.find(x => x.id === bid);
           if (!b) return false;
-          const offered = new Set(s.blocks.flatMap(x => (x.items || []).map(it => it.id)));
+          const offered = new Set(s.blocks.flatMap(x => (x.items || []).map(it => it.catalogId || it.id)));
           for (const id of ids) {
             const e = entry(id);
             if (!e || e.direct || offered.has(id)) { skipped++; continue; }
             const stock = e.stock != null && e.stock !== "" && Number.isFinite(Number(e.stock)) ? Number(e.stock) : null;
             const key = uid();
             reveal ||= key;
-            (b.items ||= []).push({ k: key, id, stock, max: stock, limit: 0, pct: 0, deal: null, verified: false });
+            (b.items ||= []).push({ k: key, ...await catalogOffer(e), stock, max: stock, limit: 0, pct: 0, deal: null, verified: false });
             offered.add(id);
           }
           return skipped < ids.length;
@@ -420,6 +422,7 @@ export class AdminApp extends ApplicationV2 {
         break;
       }
       case "stockOffer": if (item) await editOffer(k); break;
+      case "stockWorld": if (item) await worldItem(entry(item.id)); break;
       case "stockEntry": if (item) await editEntry(item.id); break;
       case "stockRestock":
         if (!await cmd("Remettre au maximum les offres de ce rayon pour lesquelles un réassort est prévu ?")) return;
@@ -567,18 +570,25 @@ export async function newEntry(path = {}) {
     <div class="r3"><label>Rang<select name="rang">${(d.ranks || []).map(r => opt(r.id, r.id, r.id === "F")).join("")}</select></label><label>Rareté<select name="rar">${(d.rars || []).map(r => opt(r.name, r.name, r.name === "Commun")).join("")}</select></label><label>Stock (vide = aucun)<input type="number" name="stock" min="0" value=""></label></div>
     <div class="r2"><label>Élément<input name="elem" value=""></label><label>Origine<input name="origin" value=""></label></div>
     <label>Description<textarea name="desc" rows="3"></textarea></label><label>Lore (facultatif)<textarea name="lore" rows="2"></textarea></label><label>Image (facultatif)<input name="img" placeholder="chemin ou URL"></label>
+    ${game.system.id === "manhwa-sheet" ? '<label class="ck"><input type="checkbox" name="world" checked> Créer aussi dans Objets → Boutique</label>' : ""}
     <small>Une catégorie ou sous-catégorie nouvelle est créée automatiquement dans l'arborescence.</small></div>`;
-  const r = await form("Nouvel objet du catalogue", content, { width: 640, icon: "fa-solid fa-plus", ok: "Créer",
+  const r = await form(path.aisle ? "Nouvel objet · " + esc(path.aisle) : "Nouvel objet du catalogue", content, { width: 640, icon: "fa-solid fa-plus", ok: "Créer",
     render: (ev, dlg) => { const root = dlg.element ?? dlg; const tS = root.querySelector('[name="t"]'), cI = root.querySelector('[name="cat"]');
       const fill = () => { root.querySelector("#bq-ncat").innerHTML = cats(tS.value).map(c => `<option value="${esc(c.name)}">`).join(""); const c = cats(tS.value).find(x => x.name === cI.value); root.querySelector("#bq-nsub").innerHTML = (c?.subs || []).map(x => `<option value="${esc(x.name)}">`).join(""); };
       tS.addEventListener("change", fill); cI.addEventListener("input", fill); fill(); } });
   if (!r) return; if (!String(r.n || "").trim()) return ui.notifications.warn("Il faut un nom."); if (!String(r.cat || "").trim()) return ui.notifications.warn("Il faut une catégorie.");
   const e = { t: r.t, cat: r.cat.trim(), sub: (r.sub || "").trim(), n: r.n.trim(), rang: r.rang, rar: r.rar, price: Math.max(0, Number(r.price) || 0), desc: r.desc || "", id: "" };
   if (r.lore) e.lore = r.lore; if (r.img) e.img = r.img; if (r.elem) e.elem = r.elem; if (r.origin) e.origin = r.origin; if (r.stock !== "" && r.stock != null) e.stock = Math.max(0, Number(r.stock) || 0);
-  await C.saveEntry(e, db()); ui.notifications.info(`« ${e.n} » ajouté au catalogue${e.id ? ` (${e.id})` : ""}.`);
+  await C.saveEntry(e, db());
+  if (r.world && e.id && game.system.id === "manhwa-sheet" && !await worldItem(e)) {
+    ui.notifications.warn("Article enregistré au catalogue. Réessaie « Créer dans Objets » depuis sa fiche.");
+    return null;
+  }
+  ui.notifications.info(`« ${esc(e.n)} » ajouté au catalogue${e.id ? ` (${e.id})` : ""}.`);
+  return e;
 }
 export async function delEntry(id) {
-  const e = entry(id); if (!e || e.direct) return; const s = shop(); const inB = blocksWith(s, id);
+  const e = entry(id); if (!e || e.direct) return; const s = shop(); const inB = s.blocks.filter(b=>b.items?.some(it=>it.id===id));
   const ok = await DialogV2.confirm({ window: { title: "Retirer du catalogue", icon: "fa-solid fa-trash" }, classes: ["bq-dlg"], content: `<p>Retirer <b>${esc(e.n)}</b> (${esc(e.id)}) du catalogue ?</p>${inB.length ? `<p>Il sera aussi retiré de la boutique (rayon${inB.length > 1 ? "s" : ""} ${inB.map(b => `« ${esc(b.name)} »`).join(", ")}).</p>` : ""}<p class="hint">Les objets déjà achetés restent sur les fiches.</p>` });
   if (!ok) return; await C.deleteEntry(id); if (inB.length) await editShop(x => { for (const b of x.blocks) b.items = (b.items || []).filter(it => it.id !== id); });
   ui.notifications.info(`« ${e.n} » retiré du catalogue.`);
