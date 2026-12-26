@@ -1,15 +1,15 @@
 # Boutique du Système
 
-**Essai 4.1.0 pour Foundry VTT 13 et Manhwa Sheet**
+**Version 4.1.0 pour Foundry VTT 13 et Manhwa Sheet**
 La vitrine affiche un rayon et six objets à la fois. Une seule fiche est mise en avant. Les flèches permettent de parcourir les pages du rayon. Le menu en haut à gauche donne accès aux autres rayons, à l’inventaire et au Catalogue selon les permissions. La loupe cherche dans les rayons accessibles. Les 15 071 entrées de la base restent disponibles sur demande.
 
-[Manifeste pour Forge](https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-systeme-4.1/module.json) · [Paquet d’essai](https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-systeme-4.1/distribution/last-horizon-catalogue.zip) · [Version officielle 3.15.0](https://github.com/blendbastien/catalogue/releases/tag/v3.15.0)
+[Manifeste pour Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Télécharger la version 4.1.0](https://github.com/blendbastien/catalogue/releases/download/v4.1.0/last-horizon-catalogue.zip) · [Notes de version](https://github.com/blendbastien/catalogue/releases/tag/v4.1.0)
 
-## Tester sur Forge
+## Installation et mise à jour sur Forge
 
-La 4.1.0 garde l’identifiant `last-horizon-catalogue`. Elle remplace la version de Boutique installée et peut donc affecter plusieurs mondes. Préférer une installation de test et une copie du monde. Sauvegarder le monde avant l’essai. Coller le lien du manifeste dans l’installateur de modules. Activer le module dans le monde de test puis ouvrir une session MJ et une session joueur.
+Sauvegarder le monde avant la mise à jour. La Boutique conserve l’identifiant `last-horizon-catalogue`. Une mise à jour du module peut donc affecter plusieurs mondes. Depuis la version officielle, rechercher les mises à jour des modules. Pour une première installation, coller l’adresse du manifeste dans l’installateur. Si la branche d’essai 4.1.0 est déjà installée, réinstaller depuis le manifeste officiel pour suivre les prochaines mises à jour.
 
-Les joueurs ont besoin d’un MJ connecté pour les achats. Pour revenir à la version stable, réinstaller le [manifeste 3.15.0](https://github.com/blendbastien/catalogue/releases/download/v3.15.0/module.json) et reprendre la sauvegarde du monde. La 3.15.0 ne sait pas lire les nouvelles offres liées.
+Les joueurs ont besoin d’un MJ connecté pour les achats. Pour revenir à la version précédente, réinstaller le [manifeste 3.15.0](https://github.com/blendbastien/catalogue/releases/download/v3.15.0/module.json) et reprendre la sauvegarde du monde. La 3.15.0 ne sait pas lire les nouvelles offres liées.
 
 ## Objets du monde
 
