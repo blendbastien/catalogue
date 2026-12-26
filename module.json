@@ -2,14 +2,14 @@
   "id": "last-horizon-catalogue",
   "title": "Boutique - Manhwa",
   "description": "La Boutique du Système : le MJ compose des blocs d'objets tirés du catalogue complet (15 000 objets), avec niveaux de boutique par personnage (Novice → Mythique), étiquettes, groupes, promotions et offres groupées, stock partagé, panier ou achat direct, historique avec annulation, Signal Quotidien (récompenses journalières), thèmes des événements et bandeau des nouvelles du cosmos. Achat créant l'objet sur la fiche (Manhwa Sheet ou Custom System Builder).",
-  "version": "3.11.0",
+  "version": "3.15.0",
   "authors": [
     {
       "name": "Bastien"
     }
   ],
   "compatibility": {
-    "minimum": "12",
+    "minimum": "13",
     "verified": "13"
   },
   "esmodules": [
@@ -24,11 +24,10 @@
     "recommends": [
       {
         "id": "manhwa-sheet",
-        "type": "system"
-      },
-      {
-        "id": "custom-system-builder",
-        "type": "system"
+        "type": "system",
+        "compatibility": {
+          "minimum": "1.67.0"
+        }
       },
       {
         "id": "vehicules-manhwa",

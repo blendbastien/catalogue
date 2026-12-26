@@ -5,11 +5,21 @@ import { MOD, C, esc, nrm, fmtFull, fmtShort, money, shop, shopOf, levelOf, myAc
 import { decorHTML, themeOf, ambHTML } from "./themes.js";
 import { pick } from "./ticker.js";
 import * as SFX from "./sfx.js";
+import { worldNames, epochNames, worldColor as weWorldColor, epoIdx as weEpoIdx, epochColor, places as wePlaces, worldPass, worldButton, pickWorld } from "./worlds.js";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 
 const LS = k => `${MOD}.ui.${k}`;
+/* 3.13 : mondes d'origine et époques — la Fiche fait foi (worlds.js) ; les époques sont dans l'ordre du temps */
+const epoIdx = n => weEpoIdx(n, db());
+const worldList = () => worldNames(db());
+const epochList = () => epochNames(db());
+const worldColor = n => weWorldColor(n, db());
+const byWorld = (x, y) => (x.origin ? 0 : 1) - (y.origin ? 0 : 1) || String(x.origin || "").localeCompare(String(y.origin || ""), "fr");
+const byEpoch = (x, y) => epoIdx(x.epoch) - epoIdx(y.epoch);
+const passWE = (e, w, ep) => worldPass(e.origin, w) && (!ep || (ep === "__none" ? !e.epoch : e.epoch === ep));
+const weOpts = (cur, all, none, list) => `<option value="">${all}</option>${list.map(n => `<option value="${esc(n)}"${cur === n ? " selected" : ""}>${esc(n)}</option>`).join("")}<option value="__none"${cur === "__none" ? " selected" : ""}>${none}</option>`;
 const lsGet = (k, d) => { try { const v = localStorage.getItem(LS(k)); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
-const lsSet = (k, v) => { try { localStorage.setItem(LS(k), JSON.stringify(v)); } catch (e) {} };
+const lsSet = (k, v) => { try { localStorage.setItem(LS(k), JSON.stringify(v)); } catch (e) { console.debug("last-horizon-catalogue", e); } };
 const PAGE = 96;
 const tierClass = r => ["S", "SS", "SSS"].includes(r) ? r : (["A", "B"].includes(r) ? "hi" : "lo");
 /* arbre du catalogue (types › familles › catégories › sous-catégories) avec les nombres d'objets ; recalculé quand la base change */
@@ -28,7 +38,7 @@ export class ShopApp extends ApplicationV2 {
   static DEFAULT_OPTIONS = { id: "lh-catalogue", classes: ["bq-app", "ms-fsable"], window: { title: "Boutique", icon: "fa-solid fa-store", resizable: true, minimizable: true }, position: { width: 1400, height: 860 } };
   static instance = null;
   static open(opts = {}) { let a = ShopApp.instance || foundry.applications.instances.get("lh-catalogue"); if (!a) a = ShopApp.instance = new ShopApp(); if (opts.tab) a.tab = opts.tab; if (opts.actor) a.actorId = opts.actor; a.render({ force: true }); return a; }
-  constructor(o) { super(o); this.tab = "shop"; this.actorId = null; this.viewAs = ""; this.q = ""; this.f = { ranks: [], type: "", sort: "rank", afford: false, rar: "" };
+  constructor(o) { super(o); this.tab = "shop"; this.actorId = null; this.viewAs = ""; this.q = ""; this.f = { ranks: [], type: "", sort: "rank", afford: false, rar: "", world: "", epoch: "" };
     this.view = lsGet("view", "cards"); this.mode = lsGet("mode", "direct"); this.cart = []; this.collapsed = new Set(lsGet("collapsed", [])); this.compose = false; this.catN = PAGE; this.showF = false; this.news = null; this.cq = ""; this.ct = ""; this.cr = ""; this.cN = 60; }
   get title() { return "Boutique"; }
   /** personnage qui achète (MJ : celui qu'il « voit comme », sinon aucun = vue MJ complète) */
@@ -70,12 +80,14 @@ export class ShopApp extends ApplicationV2 {
       ${can ? "" : `<span class="bq-warn" data-tooltip="Il faut la compétence « ${esc(game.settings.get(MOD, "shopSkill"))} » pour acheter."><i class="fa-solid fa-eye"></i>Consultation</span>`}
       <span class="bq-tags">${shown.map(badge).join("")}${more.length ? `<span class="bq-more" tabindex="0">+${more.length}<span class="bq-morelist">${more.map(badge).join("")}</span></span>` : ""}</span></div>`;
   }
-  fCount() { return (this.f.ranks.length ? 1 : 0) + (this.f.type ? 1 : 0) + (this.f.rar ? 1 : 0) + (this.f.afford ? 1 : 0) + (this.f.sort !== "rank" ? 1 : 0); }
+  fCount() { return (this.f.ranks.length ? 1 : 0) + (this.f.type ? 1 : 0) + (this.f.rar ? 1 : 0) + (this.f.world ? 1 : 0) + (this.f.epoch ? 1 : 0) + (this.f.afford ? 1 : 0) + (this.f.sort !== "rank" ? 1 : 0); }
   filtersHTML() { const d = db(); return `<div class="bq-filters">
     <div class="g"><small>Rang</small>${(d.ranks || []).map(r => `<button class="bq-chip${this.f.ranks.includes(r.id) ? " on" : ""}" data-a="fRank" data-v="${esc(r.id)}" style="--rc:${esc(r.color)}">${esc(r.id)}</button>`).join("")}</div>
     <div class="g"><small>Type</small><select data-k="fType"><option value="">Tous</option>${(d.types || []).map(t => `<option value="${esc(t.id)}"${this.f.type === t.id ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select></div>
     <div class="g"><small>Rareté</small><select data-k="fRar"><option value="">Toutes</option>${(d.rars || []).map(r => `<option${this.f.rar === r.name ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></div>
-    <div class="g"><small>Tri</small><select data-k="fSort">${[["rank", "Rang"], ["priceA", "Prix croissant"], ["priceD", "Prix décroissant"], ["name", "Nom"]].map(([k, l]) => `<option value="${k}"${this.f.sort === k ? " selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="g"><small>Monde</small><select data-k="fWorld">${weOpts(this.f.world, "Tous", "(sans monde)", worldList())}</select></div>
+    <div class="g"><small>Époque</small><select data-k="fEpoch">${weOpts(this.f.epoch, "Toutes", "(sans époque)", epochList())}</select></div>
+    <div class="g"><small>Tri</small><select data-k="fSort">${[["rank", "Rang"], ["priceA", "Prix croissant"], ["priceD", "Prix décroissant"], ["name", "Nom"], ["world", "Monde"], ["epoch", "Époque"]].map(([k, l]) => `<option value="${k}"${this.f.sort === k ? " selected" : ""}>${l}</option>`).join("")}</select></div>
     <label class="g ck"><input type="checkbox" data-k="fAfford"${this.f.afford ? " checked" : ""}> Seulement ce que je peux payer</label>
     <button class="bq-b sm" data-a="fReset"><i class="fa-solid fa-rotate-left"></i> Réinitialiser</button></div>`; }
 
@@ -85,7 +97,7 @@ export class ShopApp extends ApplicationV2 {
     const buyer = this.buyer; const gold = buyer ? Number(foundry.utils.getProperty(buyer, C.buyMapping().actorGoldPath)) || 0 : Infinity;
     const q = nrm(this.q); const f = this.f;
     const pass = ({ it, e, b }) => { if (it.tag) return !q || nrm(s.tags.find(t => t.id === it.tag)?.name).includes(q); if (!e) return true;
-      if (q && !nrm(`${e.n} ${e.cat} ${e.sub}`).includes(q)) return false; if (f.ranks.length && !f.ranks.includes(e.rang)) return false; if (f.type && e.t !== f.type) return false; if (f.rar && e.rar !== f.rar) return false;
+      if (q && !nrm(`${e.n} ${e.cat} ${e.sub}`).includes(q)) return false; if (f.ranks.length && !f.ranks.includes(e.rang)) return false; if (f.type && e.t !== f.type) return false; if (f.rar && e.rar !== f.rar) return false; if (!passWE(e, f.world, f.epoch)) return false;
       if (f.afford && unitPrice(it, b) > gold) return false; return true; };
     if (!list.length) return gm ? `<div class="bq-empty"><i class="fa-solid fa-store-slash"></i><p>La boutique est vide.</p><button class="bq-b" data-a="newBlock"><i class="fa-solid fa-plus"></i> Créer un bloc</button><small>Puis « Composer » pour y glisser des objets du catalogue.</small></div>`
       : `<div class="bq-empty"><i class="fa-solid fa-store-slash"></i><p>Rien à vendre pour toi… pour l'instant.</p><small>Le Système ouvrira ses rayons quand tu en seras digne.</small></div>`;
@@ -104,7 +116,7 @@ export class ShopApp extends ApplicationV2 {
     if (gm) html += `<button class="bq-addblock" data-a="newBlock"><i class="fa-solid fa-plus"></i> Nouveau bloc</button>`;
     return html || `<div class="bq-empty"><i class="fa-solid fa-filter-circle-xmark"></i><p>Aucun objet ne correspond.</p></div>`;
   }
-  sortItems(items, b) { const f = this.f; const by = { priceA: (x, y) => unitPrice(x.it, b) - unitPrice(y.it, b), priceD: (x, y) => unitPrice(y.it, b) - unitPrice(x.it, b), name: (x, y) => String(x.e?.n || "").localeCompare(String(y.e?.n || ""), "fr") }[f.sort];
+  sortItems(items, b) { const f = this.f; const by = { priceA: (x, y) => unitPrice(x.it, b) - unitPrice(y.it, b), priceD: (x, y) => unitPrice(y.it, b) - unitPrice(x.it, b), name: (x, y) => String(x.e?.n || "").localeCompare(String(y.e?.n || ""), "fr"), world: (x, y) => (x.it.tag ? -1 : 0) - (y.it.tag ? -1 : 0) || byWorld(x.e || {}, y.e || {}) || byEpoch(x.e || {}, y.e || {}) || rankIdx(x.e?.rang) - rankIdx(y.e?.rang), epoch: (x, y) => (x.it.tag ? -1 : 0) - (y.it.tag ? -1 : 0) || byEpoch(x.e || {}, y.e || {}) || byWorld(x.e || {}, y.e || {}) || rankIdx(x.e?.rang) - rankIdx(y.e?.rang) }[f.sort];
     return items.slice().sort(by || ((x, y) => (x.it.tag ? -1 : 0) - (y.it.tag ? -1 : 0) || rankIdx(x.e?.rang) - rankIdx(y.e?.rang) || rarIdx(x.e?.rar) - rarIdx(y.e?.rar) || String(x.e?.n || "").localeCompare(String(y.e?.n || ""), "fr"))); }
   itemsHTML(items, b, s, gold, composing) {
     const sorted = this.sortItems(items, b); let last = null; let out = ""; const cnt = {}; for (const x of sorted) { const k = x.it.tag ? "★" : x.e?.rang || "?"; cnt[k] = (cnt[k] || 0) + 1; }
@@ -141,9 +153,9 @@ export class ShopApp extends ApplicationV2 {
   catBase(useRanks = true) { const T = catTree(); const p = this.cpath; const q = nrm(this.cq); const all = this.cAll && q;
     let L = db().items || [];
     if (!all && p.t) L = L.filter(e => e.t === p.t && (!p.f || T.famOf(e) === p.f) && (!p.c || e.cat === p.c) && (!p.s || e.sub === p.s));
-    if (q) L = L.filter(e => nrm(`${e.n} ${e.cat} ${e.sub} ${e.id}`).includes(q)); if (this.cRar) L = L.filter(e => e.rar === this.cRar);
+    if (q) L = L.filter(e => nrm(`${e.n} ${e.cat} ${e.sub} ${e.id}`).includes(q)); if (this.cRar) L = L.filter(e => e.rar === this.cRar); if (this.cWorld || this.cEpoch) L = L.filter(e => passWE(e, this.cWorld, this.cEpoch));
     if (useRanks && this.cRanks?.length) L = L.filter(e => this.cRanks.includes(e.rang)); return L; }
-  sortCat(L) { const by = { priceA: (x, y) => (Number(x.price) || 0) - (Number(y.price) || 0), priceD: (x, y) => (Number(y.price) || 0) - (Number(x.price) || 0), rar: (x, y) => rarIdx(y.rar) - rarIdx(x.rar) || String(x.n).localeCompare(String(y.n), "fr") }[this.cSort]; return L.slice().sort(by || ((x, y) => String(x.n).localeCompare(String(y.n), "fr"))); }
+  sortCat(L) { const by = { priceA: (x, y) => (Number(x.price) || 0) - (Number(y.price) || 0), priceD: (x, y) => (Number(y.price) || 0) - (Number(x.price) || 0), rar: (x, y) => rarIdx(y.rar) - rarIdx(x.rar) || String(x.n).localeCompare(String(y.n), "fr"), world: (x, y) => byWorld(x, y) || byEpoch(x, y) || String(x.n).localeCompare(String(y.n), "fr"), epoch: (x, y) => byEpoch(x, y) || byWorld(x, y) || String(x.n).localeCompare(String(y.n), "fr") }[this.cSort]; return L.slice().sort(by || ((x, y) => String(x.n).localeCompare(String(y.n), "fr"))); }
   treeHTML(compact = false) { const T = catTree(); const p = this.cpath; const open = this.cOpen ||= new Set(lsGet("cOpen", []));
     const node = (cls, attrs, label, n, { icon = "", caret = null, on = false, color = "" } = {}) => `<a class="tn ${cls}${on ? " on" : ""}" data-a="cPath" ${attrs}${color ? ` style="--tc:${esc(color)}"` : ""}>${caret == null ? "<i class='cr'></i>" : `<i class="cr fa-solid fa-chevron-right${caret ? " op" : ""}" data-a="cTog"></i>`}${icon}<span>${esc(label)}</span><em>${n.toLocaleString("fr-FR")}</em></a>`;
     let h = node("all", `data-t=""`, "Tout le catalogue", T.total, { on: !p.t, icon: `<i class="ti fa-solid fa-gem"></i>` });
@@ -163,22 +175,30 @@ export class ShopApp extends ApplicationV2 {
     if (t) parts.push(`<a data-a="cPath" data-t="${esc(t.id)}" style="color:${esc(t.color)}">${esc(t.label || t.name)}</a>`); if (p.f) parts.push(`<a data-a="cPath" data-t="${esc(p.t)}" data-f="${esc(p.f)}">${esc(p.f)}</a>`);
     if (p.c) parts.push(`<a data-a="cPath" data-t="${esc(p.t)}" data-f="${esc(p.f)}" data-c="${esc(p.c)}">${esc(p.c)}</a>`); if (p.s) parts.push(`<a data-a="cPath" data-t="${esc(p.t)}" data-f="${esc(p.f)}" data-c="${esc(p.c)}" data-s="${esc(p.s)}">${esc(p.s)}</a>`);
     return `<div class="bq-crumbs">${parts.join(`<i class="fa-solid fa-chevron-right"></i>`)}</div>`; }
-  catalogHTML() { const d = db(); const s = shop(); const gm = game.user.isGM; const base = this.catBase(false); const L = this.catBase(true);
+  catalogHTML() { const d = db(); const s = shop(); const gm = game.user.isGM; const base = this.catBase(false); const L = this.catBase(true); const grp = this.cGroup ??= lsGet("cGroup", "rank");
     const byR = new Map(); for (const e of base) byR.set(e.rang, (byR.get(e.rang) || 0) + 1);
     const chips = `<div class="bq-rchips">${(d.ranks || []).map(r => `<button class="bq-hex${this.cRanks?.includes(r.id) ? " on" : ""}${byR.get(r.id) ? "" : " zero"}" data-a="cRank" data-v="${esc(r.id)}" style="--rc:${rankColor(r.id)}"><b>${esc(r.id)}</b><em>${(byR.get(r.id) || 0).toLocaleString("fr-FR")}</em></button>`).join("")}${this.cRanks?.length ? `<button class="bq-b sm" data-a="cRankClr"><i class="fa-solid fa-xmark"></i> Tous les rangs</button>` : ""}</div>`;
     const bar = `<div class="bq-ctool">${this.crumbsHTML()}<span class="bq-sp"></span><label class="bq-search"><i class="fa-solid fa-magnifying-glass"></i><input type="search" data-k="cq" value="${esc(this.cq || "")}" placeholder="Rechercher…"></label>
       <button class="bq-b sm${this.cAll ? " on" : ""}" data-a="cAll" data-tooltip="Chercher dans tout le catalogue (sinon dans la sélection)"><i class="fa-solid fa-globe"></i><span>Partout</span></button>
       <select data-k="cRar"><option value="">Toutes raretés</option>${(d.rars || []).map(r => `<option${this.cRar === r.name ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select>
-      <select data-k="cSort">${[["name", "Nom"], ["priceA", "Prix croissant"], ["priceD", "Prix décroissant"], ["rar", "Rareté"]].map(([k, l]) => `<option value="${k}"${(this.cSort || "name") === k ? " selected" : ""}>${l}</option>`).join("")}</select>
+      ${wePlaces() ? worldButton(this.cWorld, d, 'data-a="pickWorld"') : `<select data-k="cWorld" data-tooltip="Monde d'origine">${weOpts(this.cWorld, "Tous les mondes", "(sans monde)", worldList())}</select>`}
+      <select data-k="cEpoch" data-tooltip="Époque">${weOpts(this.cEpoch, "Toutes époques", "(sans époque)", epochList())}</select>
+      <select data-k="cGroup" data-tooltip="Classer les objets par rang, par monde d'origine ou par époque">${[["rank", "Classer · Rang"], ["world", "Classer · Monde"], ["epoch", "Classer · Époque"]].map(([k, l]) => `<option value="${k}"${grp === k ? " selected" : ""}>${l}</option>`).join("")}</select>
+      <select data-k="cSort" data-tooltip="Tri dans chaque groupe">${[["name", "Tri · Nom"], ["priceA", "Tri · Prix croissant"], ["priceD", "Tri · Prix décroissant"], ["rar", "Tri · Rareté"], ["world", "Tri · Monde"], ["epoch", "Tri · Époque"]].map(([k, l]) => `<option value="${k}"${(this.cSort || "name") === k ? " selected" : ""}>${l}</option>`).join("")}</select>
       <div class="bq-seg"><button data-a="view" data-v="cards" class="${this.view === "cards" ? "on" : ""}"><i class="fa-solid fa-grip"></i></button><button data-a="view" data-v="list" class="${this.view === "list" ? "on" : ""}"><i class="fa-solid fa-list"></i></button></div>
       <span class="bq-count">${L.length.toLocaleString("fr-FR")} objets</span>${gm ? `<button class="bq-b sm gold" data-a="newEntry" data-tooltip="Ajouter un objet au catalogue (dans la catégorie affichée)"><i class="fa-solid fa-plus"></i><span>Nouvel objet</span></button>` : ""}</div>`;
     const ranks = [...(d.ranks || [])].reverse(); const show = this.cShow ||= {}; let secs = ""; this.cBase = this.cRanks?.length === 1 ? 48 : 21;
-    for (const r of ranks) { const items = this.sortCat(L.filter(e => e.rang === r.id)); if (!items.length) continue; const n = show[r.id] || this.cBase || 48;
-      secs += `<section class="bq-rsec t-${tierClass(r.id)}" style="--rc:${rankColor(r.id)}"><header class="bq-rband"><span class="bq-rkb lg n${String(r.id).length}"><b>${esc(r.id)}</b></span><span class="tt"><small>CLASSE</small><b>RANG ${esc(r.id)}</b></span><em>${items.length.toLocaleString("fr-FR")} entrées</em><i class="ln"></i></header>
-        <div class="bq-items ${this.view}">${items.slice(0, n).map(e => this.catCard(e, s, gm)).join("")}</div>${items.length > n ? `<button class="bq-more-btn" data-a="cMore" data-v="${esc(r.id)}">Afficher plus (${(items.length - n).toLocaleString("fr-FR")})</button>` : ""}</section>`; }
+    /* 3.12.1 : groupes par rang (par défaut), par monde d'origine ou par époque (dans l'ordre du temps) */
+    const groups = grp === "world" ? [...new Set(L.map(e => e.origin || ""))].sort((a, b) => byWorld({ origin: a }, { origin: b })).map(w => ({ key: `w:${w}`, items: L.filter(e => (e.origin || "") === w), col: w ? worldColor(w) : "#8a8f9e", badge: `<i class="fa-solid fa-earth-europe"></i>`, small: "MONDE D'ORIGINE", title: w || "Sans monde" }))
+      : grp === "epoch" ? [...new Set(L.map(e => e.epoch || ""))].sort((a, b) => epoIdx(a) - epoIdx(b)).map(ep => ({ key: `e:${ep}`, items: L.filter(e => (e.epoch || "") === ep), col: epochColor(ep), badge: `<i class="fa-solid fa-hourglass-half"></i>`, small: "ÉPOQUE", title: ep || "Sans époque" }))
+      : ranks.map(r => ({ key: r.id, items: L.filter(e => e.rang === r.id), col: rankColor(r.id), badge: esc(r.id), small: "CLASSE", title: `RANG ${r.id}`, tier: tierClass(r.id), n: String(r.id).length }));
+    if (grp !== "rank") this.cBase = 21;
+    for (const G of groups) { const items = this.sortCat(G.items); if (!items.length) continue; const n = show[G.key] || this.cBase || 48;
+      secs += `<section class="bq-rsec t-${G.tier || "grp"}" style="--rc:${esc(G.col)}"><header class="bq-rband"><span class="bq-rkb lg n${G.n || 1}"><b>${G.badge}</b></span><span class="tt"><small>${G.small}</small><b>${esc(G.title)}</b></span><em>${items.length.toLocaleString("fr-FR")} entrées</em><i class="ln"></i></header>
+        <div class="bq-items ${this.view}">${items.slice(0, n).map(e => this.catCard(e, s, gm)).join("")}</div>${items.length > n ? `<button class="bq-more-btn" data-a="cMore" data-v="${esc(G.key)}">Afficher plus (${(items.length - n).toLocaleString("fr-FR")})</button>` : ""}</section>`; }
     return `<div class="bq-catwrap">${this.treeHTML()}<main class="bq-body cat neon" data-scroll="cat">${bar}${chips}${secs || `<div class="bq-empty"><i class="fa-solid fa-filter-circle-xmark"></i><p>Aucun objet ici.</p></div>`}</main></div>`; }
   catCard(e, s, gm) { const P = picOrIcon(e); const CB = catBg(e); const inB = gm ? blocksWith(s, e.id).length : 0; const T = (db().types || []).find(t => t.id === e.t);
-    const lvN = levelFor(e, s); const meta = [e.elem ? `<span><i class="fa-solid fa-atom"></i>${esc(e.elem)}</span>` : "", e.origin ? `<span><i class="fa-solid fa-globe"></i>${esc(e.origin)}</span>` : "", e.lv ? `<span><i class="fa-solid fa-arrow-up-right-dots"></i>Niv ${esc(e.lv)}</span>` : ""].filter(Boolean).join("");
+    const lvN = levelFor(e, s); const meta = [e.elem ? `<span><i class="fa-solid fa-atom"></i>${esc(e.elem)}</span>` : "", e.origin ? `<span><i class="fa-solid fa-globe"></i>${esc(e.origin)}</span>` : "", e.epoch ? `<span><i class="fa-solid fa-hourglass-half"></i>${esc(e.epoch)}</span>` : "", e.lv ? `<span><i class="fa-solid fa-arrow-up-right-dots"></i>Niv ${esc(e.lv)}</span>` : ""].filter(Boolean).join("");
     return `<div class="bq-card cat t-${tierClass(e.rang)}" data-id="${esc(e.id)}" style="--rc:${rankColor(e.rang)};--rr:${rarColor(e.rar)};--tc:${esc(T?.color || "#7cc4ff")}"${gm ? ` draggable="true"` : ""}>
       <span class="rkl"><b>${esc(e.rang)}</b></span><div class="pic ${CB.cls}" style="${CB.style}">${e.cosm ? cosPic(e) : P.pic ? `<img src="${esc(P.pic)}" alt="" loading="lazy" decoding="async">` : `<i class="ico" style="--ico:url('${esc(P.icon)}')"></i>`}<span class="rk bq-rkb n${String(e.rang||"").length}"><b>${esc(e.rang)}</b></span>${e.rar ? `<span class="bq-rar">${esc(e.rar)}</span>` : ""}${cosOwned(this.buyer, e) ? `<span class="deal own" data-tooltip="Déjà débloqué pour ${esc(this.buyer.name)}"><i class="fa-solid fa-check"></i></span>` : ""}${inB ? `<span class="deal" data-tooltip="Déjà en boutique"><i class="fa-solid fa-store"></i></span>` : ""}
         ${gm ? `<div class="gmx cat"><button data-a="editEntryC" data-tooltip="Modifier"><i class="fa-solid fa-pen"></i></button><button data-a="delEntry" class="danger" data-tooltip="Retirer du catalogue"><i class="fa-solid fa-trash"></i></button></div>` : ""}</div>
@@ -198,7 +218,7 @@ export class ShopApp extends ApplicationV2 {
     content.innerHTML = html;
     for (const [k, n] of Object.entries(keep)) { const ph = content.querySelector(`[data-keep="${k}"]`); if (ph) ph.replaceWith(n); }
     if (this._resetScroll) { this._resetScroll = false; delete sc.cat; } content.querySelectorAll("[data-scroll]").forEach(n => { if (sc[n.dataset.scroll]) n.scrollTop = sc[n.dataset.scroll]; }); const tr = content.querySelector(".bq-tree"); if (tr && this._treeTop != null) tr.scrollTop = this._treeTop; const sl = content.querySelector(".bq-srcl"); if (sl) sl.scrollTop = src;
-    if (fk) { const i = content.querySelector(`[data-k="${fk.k}"]`); if (i) { i.focus(); try { i.setSelectionRange(fk.s, fk.s); } catch (e) {} } }
+    if (fk) { const i = content.querySelector(`[data-k="${fk.k}"]`); if (i) { i.focus(); try { i.setSelectionRange(fk.s, fk.s); } catch (e) { console.debug("last-horizon-catalogue", e); } } }
     this.bind(content); this.fillTicker(content);
   }
   async fillTicker(root) { const t = root.querySelector(".bq-ticker"); if (!t || t.dataset.on) return; t.dataset.on = "1"; this.news ||= await pick(18); if (!this.news.length) { t.remove(); return; }
@@ -214,24 +234,25 @@ export class ShopApp extends ApplicationV2 {
     if (game.user.isGM) {
       c.querySelectorAll("[draggable=true]").forEach(d => d.addEventListener("dragstart", ev => { const id = d.dataset.id || findItem(shop(), d.dataset.k)?.it?.id; if (!id) return; ev.dataTransfer.setData("text/plain", JSON.stringify({ bqId: id, fromK: d.dataset.k || null })); ev.dataTransfer.effectAllowed = "copyMove"; }));
       c.querySelectorAll(".bq-block").forEach(sec => { sec.addEventListener("dragover", ev => { ev.preventDefault(); sec.classList.add("over"); }); sec.addEventListener("dragleave", () => sec.classList.remove("over"));
-        sec.addEventListener("drop", ev => { ev.preventDefault(); sec.classList.remove("over"); let d = null; try { d = JSON.parse(ev.dataTransfer.getData("text/plain")); } catch (e) {} if (d?.bqId) this.addTo(sec.dataset.b, d.bqId, d.fromK); }); });
+        sec.addEventListener("drop", ev => { ev.preventDefault(); sec.classList.remove("over"); let d = null; try { d = JSON.parse(ev.dataTransfer.getData("text/plain")); } catch (e) { console.debug("last-horizon-catalogue", e); } if (d?.bqId) this.addTo(sec.dataset.b, d.bqId, d.fromK); }); });
     }
   }
   async field(k, el) { const v = el.type === "checkbox" ? el.checked : el.value;
     if (k === "q") { this.q = v; return this.render(); } if (k === "actor") { this.actorId = v; this.cart = []; return this.render(); } if (k === "viewAs") { this.viewAs = v; this.actorId = v || this.actorId; this.cart = []; return this.render(); }
-    if (k === "fType") this.f.type = v; else if (k === "fRar") this.f.rar = v; else if (k === "fSort") this.f.sort = v; else if (k === "fAfford") this.f.afford = v;
-    else if (k === "cq") { this.cq = v; this.cShow = {}; this.cN = 60; } else if (k === "cRar") { this.cRar = v; this.cShow = {}; } else if (k === "cSort") { this.cSort = v; }
+    if (k === "fType") this.f.type = v; else if (k === "fRar") this.f.rar = v; else if (k === "fWorld") this.f.world = v; else if (k === "fEpoch") this.f.epoch = v; else if (k === "fSort") this.f.sort = v; else if (k === "fAfford") this.f.afford = v;
+    else if (k === "cq") { this.cq = v; this.cShow = {}; this.cN = 60; } else if (k === "cRar") { this.cRar = v; this.cShow = {}; } else if (k === "cWorld") { this.cWorld = v; this.cShow = {}; } else if (k === "cEpoch") { this.cEpoch = v; this.cShow = {}; } else if (k === "cGroup") { this.cGroup = v; lsSet("cGroup", v); this.cShow = {}; } else if (k === "cSort") { this.cSort = v; }
     this.render(); }
   async act(a, el, ev) {
     const s = shop(); const sec = el.closest("[data-b]"); const bid = sec?.dataset.b; const k = el.closest("[data-k]")?.dataset.k;
     const gmApi = () => import("./shop-gm.js");
     switch (a) {
       case "tab": this.tab = el.dataset.v; this.closePop(); return this.render();
+      case "pickWorld": { const v = await pickWorld(this.cWorld, db()); if (v === undefined || v === (this.cWorld || "")) return; this.cWorld = v; this.cShow = {}; return this.render(); }
       case "filters": this.showF = !this.showF; return this.render();
       case "view": this.view = el.dataset.v; lsSet("view", this.view); return this.render();
       case "mode": this.mode = el.dataset.v; lsSet("mode", this.mode); return this.render();
       case "fRank": { const v = el.dataset.v; this.f.ranks = this.f.ranks.includes(v) ? this.f.ranks.filter(x => x !== v) : [...this.f.ranks, v]; return this.render(); }
-      case "fReset": this.f = { ranks: [], type: "", sort: "rank", afford: false, rar: "" }; return this.render();
+      case "fReset": this.f = { ranks: [], type: "", sort: "rank", afford: false, rar: "", world: "", epoch: "" }; return this.render();
       case "cRank": { const v = el.dataset.v; this.cRanks ||= []; this.cRanks = this.cRanks.includes(v) ? this.cRanks.filter(x => x !== v) : [...this.cRanks, v]; this.cN = 60; return this.render(); }
       case "cRankClr": this.cRanks = []; return this.render();
       case "cAll": this.cAll = !this.cAll; return this.render();

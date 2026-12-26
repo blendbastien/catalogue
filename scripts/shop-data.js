@@ -47,7 +47,7 @@ export function suiteSeasons() { const out = new Map(); const k = n => nrm(n);
   for (const e of Object.values(globalThis.MANHWA?.seasonEvents || {})) if (!out.has(k(e.name))) out.set(k(e.name), { name: e.name, icon: e.icon, color: e.color, accent: e.accent });
   return [...out.values()]; }
 /* 3.7 — groupes : ce sont les Groupes MJ de la Fiche Manhwa (une seule liste pour la suite) dès que la Fiche les a repris */
-export const gmShared = () => { try { return !!globalThis.MANHWA?.gmGroups && !!game.settings.get("manhwa-sheet", "gmGroupsMig"); } catch (e) { return false; } };
+export const gmShared = () => { try { const M = globalThis.MANHWA; if (!M?.gmGroups) return false; return M.gmGroupsReady ? !!M.gmGroupsReady() : !!game.settings.get("manhwa-sheet", "gmGroupsMig"); } catch (e) { return false; } };
 const sharedGroups = () => { const G = globalThis.MANHWA.gmGroups; return G.list().map(g => ({ id: g.id, name: g.name, color: g.color, icon: g.icon, members: G.members(g) })); };
 export const shop = () => { const s = game.settings.get(MOD, "shop"); const o = s && typeof s === "object" ? foundry.utils.deepClone(s) : newShop();
   o.blocks ||= []; o.tags ||= []; o.groups ||= []; if (!Array.isArray(o.levels) || o.levels.length !== 10) o.levels = foundry.utils.deepClone(LEVELS_DEFAULT);
@@ -72,7 +72,7 @@ export const inGroup = (a, gid, s = shop()) => !!s.groups.find(g => g.id === gid
 
 /* ── catalogue : index rapide (la base est recopiée à chaque getDB) ── */
 let _db = null, _dbKey = null, _idx = null;
-export function db() { let k = ""; try { k = String(game.settings.get(MOD, "delta") || ""); } catch (e) {} if (_db && k === _dbKey) return _db; const d = C.getDB?.(); if (d) { _db = d; _dbKey = k; _idx = null; } return d || { items: [], ranks: [], rars: [], types: [], cats: [] }; }
+export function db() { let k = ""; try { k = String(game.settings.get(MOD, "delta") || ""); } catch (e) { console.debug("last-horizon-catalogue", e); } if (_db && k === _dbKey) return _db; const d = C.getDB?.(); if (d) { _db = d; _dbKey = k; _idx = null; } return d || { items: [], ranks: [], rars: [], types: [], cats: [] }; }
 export const dbDirty = () => { _db = null; _idx = null; };
 export function entry(id) { const d = db(); if (!_idx) { _idx = new Map(); for (const e of d.items || []) _idx.set(e.id, e); } return _idx.get(id) || null; }
 export const rankIdx = r => Math.max(0, (db().ranks || []).findIndex(x => x.id === r));

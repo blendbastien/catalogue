@@ -31,7 +31,10 @@ Hooks.once("init", () => {
   game.settings.register(MOD, "chatOnBuy", { name: "Message dans le chat à chaque achat", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "stockDecrement", { name: "Décrémenter le stock à l'achat", hint: "Un article dont le stock est géré perd un exemplaire à chaque achat.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "mapping", { scope: "world", config: false, type: Object, default: MAP_DEFAULT });
-  game.modules.get(MOD).api = { currentSeason, picOf, addToCatalogue, open: openBoutique, buy: buyEntry, give: giveEntry, importCompendium, getDB, setDB, loadBase, templates, templateKeys, ensureTemplates, templateKeyFor, itemData, shop: () => import("./shop-data.js").then(m => m.shop()) , pick: o => import("./picker.js").then(m => m.pickEntries(o)), blocks: () => import("./picker.js").then(m => m.shopBlocks()), icon2d: e => import("./shop-data.js").then(m => m.picOrIcon(e)?.pic || ""), visual: () => import("./shop-data.js").then(m => ({ picOrIcon: m.picOrIcon, catBg: m.catBg, tierClass: m.tierClass, rankColor: m.rankColor, rarColor: m.rarColor, entry: m.entry })), signalNextDay: () => import("./signal.js").then(m => m.nextDayAll()), editShop: fn => import("./shop-data.js").then(m => m.editShop(fn)), shopData: () => import("./shop-data.js").then(m => m.shop()),
+  game.modules.get(MOD).api = { mapping: () => foundry.utils.deepClone(game.settings.get(MOD, "mapping") || {}), currentSeason, picOf, addToCatalogue, open: openBoutique, buy: buyEntry, give: giveEntry, importCompendium, getDB, setDB, loadBase, templates, templateKeys, ensureTemplates, templateKeyFor, itemData, shop: () => import("./shop-data.js").then(m => m.shop()) , pick: o => import("./picker.js").then(m => m.pickEntries(o)), blocks: () => import("./picker.js").then(m => m.shopBlocks()),
+    /* 3.15 — pour le Gacha (qui lisait ces deux réglages directement) : les blocs tout de suite, et une clé qui change quand le Catalogue change */
+    blockList: () => { try { return (game.settings.get(MOD, "shop")?.blocks || []).map(b => ({ id: b.id, name: b.name || "Bloc", ids: (b.items || []).filter(x => !x.tag && x.id).map(x => x.id) })).filter(b => b.ids.length); } catch (e) { return []; } },
+    dbKey: () => { try { return String(game.settings.get(MOD, "delta") || ""); } catch (e) { return ""; } }, icon2d: e => import("./shop-data.js").then(m => m.picOrIcon(e)?.pic || ""), visual: () => import("./shop-data.js").then(m => ({ picOrIcon: m.picOrIcon, catBg: m.catBg, tierClass: m.tierClass, rankColor: m.rankColor, rarColor: m.rarColor, entry: m.entry })), signalNextDay: () => import("./signal.js").then(m => m.nextDayAll()), editShop: fn => import("./shop-data.js").then(m => m.editShop(fn)), shopData: () => import("./shop-data.js").then(m => m.shop()),
     restockAll: () => import("./shop-data.js").then(m => m.editShop(s => { for (const b of s.blocks) for (const it of b.items || []) if (it.max) { it.stock = Number(it.max); it.restock = false; } })),
     promoTick: (n = 1) => import("./shop-data.js").then(m => m.editShop(s => { for (const b of s.blocks) if (b.promo?.on && Number(b.promo.days)) { b.promo.days = Math.max(0, Number(b.promo.days) - n); if (!b.promo.days && !Number(b.promo.hours)) b.promo.on = false; } })), admin: tab => import("./shop-gm.js").then(m => m.AdminApp.open(tab))};
   registerShopSettings();
@@ -55,7 +58,7 @@ const absU = p => { p = String(p || ""); if (!p || /^(https?:|data:|blob:|\/)/.t
 async function loadPics() { const dir = String(game.settings.get(MOD, "picPath") || "").replace(/\/+$/, ""); PICS.data = null; PICS.base = ""; if (!dir) return;
   try { PICS.base = absU(dir) + "/"; const r = await fetch(PICS.base + "icons.json", { cache: "no-cache" }); if (r.ok) PICS.data = await r.json(); } catch (e) { console.warn(MOD, "icons.json introuvable", e); } pushState(false); }
 /* logo : l'icône du Catalogue du Menu Manhwa (pack d'images de l'Appel des Étoiles), sinon celui d'origine */
-function menuLogo() { try { if (!game.modules.get("gacha-manhwa")?.active) return ""; const b = String(game.settings.get("gacha-manhwa", "assetPath") || "").replace(/\/+$/, ""); return b ? absU(`${b}/img/ic_book.webp`) : ""; } catch (e) { return ""; } }
+function menuLogo() { try { if (!game.modules.get("gacha-manhwa")?.active) return ""; const ga = game.modules.get("gacha-manhwa").api; const b = String((ga?.assetPath ? ga.assetPath() : game.settings.get("gacha-manhwa", "assetPath")) || "").replace(/\/+$/, ""); return b ? absU(`${b}/img/ic_book.webp`) : ""; } catch (e) { return ""; } }
 /** image illustrée d'un objet du Catalogue (ou "") — utilisée aussi par l'Appel des Étoiles et les Véhicules */
 export const picOf = id => { const p = PICS.data?.map?.[id]; return p ? (/^(https?:|data:|\/)/.test(p) ? p : PICS.base + p) : ""; };
 const CFG_KEYS = ["meta", "ranks", "rars", "elems", "worlds", "epochs", "seasons", "levels", "types", "cats", "ticker"];
@@ -89,7 +92,7 @@ function getDB() {
   const d = foundry.utils.deepClone(_base); const delta = getDelta();
   if (delta?.cfg) for (const k in delta.cfg) if (CFG_KEYS.includes(k)) d[k] = delta.cfg[k];
   injectCosmetics(d);
-  if (delta) { const del = new Set(delta.del || []); if (del.size) d.items = d.items.filter(e => !del.has(e.id)); if (delta.items) { const idx = new Map(d.items.map((e, i) => [e.id, i])); for (const id in delta.items) { const e = delta.items[id]; if (idx.has(id)) { const b = d.items[idx.get(id)]; d.items[idx.get(id)] = (b.bag && !e.bag) ? { ...e, bag: b.bag, msCat: e.msCat || b.msCat, desc: /Places?\n/.test(e.desc || "") ? e.desc : b.desc } : e; } else d.items.push(e); } } }
+  if (delta) { const del = new Set(delta.del || []); if (del.size) d.items = d.items.filter(e => !del.has(e.id)); if (delta.items) { const idx = new Map(d.items.map((e, i) => [e.id, i])); for (const id in delta.items) { const e = delta.items[id]; if (idx.has(id)) { const b = d.items[idx.get(id)]; const m = (b.bag && !e.bag) ? { ...e, bag: b.bag, msCat: e.msCat || b.msCat, desc: /Places?\n/.test(e.desc || "") ? e.desc : b.desc } : e; /* 3.12 : un objet modifié dans ce monde avant que la base ne lui donne une époque la reçoit aussi */ d.items[idx.get(id)] = (!m.epoch && b.epoch) ? { ...m, epoch: b.epoch } : m; } else d.items.push(e); } } }
   /* 2.12 : la catégorie de titres « Obtention » s'appelle « Succès » (y compris dans les modifications enregistrées du monde) */
   if (!(d.cats || []).some(c => c.type === "title" && c.name === "Succès")) for (const c of d.cats || []) if (c.type === "title" && c.name === "Obtention") c.name = "Succès";
   for (const e of d.items) if (e.t === "title" && e.cat === "Obtention") e.cat = "Succès";
@@ -104,7 +107,7 @@ function injectCosmetics(d) { const L = globalThis.MANHWA?.cosmetics?.list?.(); 
   for (const [fam, icon] of [["Carte du joueur", "ticket"], ["Téléphone", "phone"]]) { const subs = [...new Set(L.filter(c => c.family === fam).map(c => c.kindName))]; let c = d.cats.find(x => x.type === "cosm" && x.name === fam);
     if (!c) d.cats.push(c = { type: "cosm", name: fam, icon, fam: "", subs: [] }); for (const n of subs) if (!(c.subs ||= []).some(x => x.name === n)) c.subs.push({ name: n, icon: "" }); }
   const have = new Set(d.items.map(e => e.id));
-  for (const c of L) { const id = cosId(c.id); if (have.has(id)) continue; d.items.push({ id, t: "cosm", cat: c.family, sub: c.kindName, n: c.name, rang: c.rank, rar: c.rarName, price: c.price, desc: c.desc, origin: "Orbis Astra", cosm: c.id, img: c.img || "", cicon: c.icon, ccss: c.css || "", ccol: c.color || "", pack: c.packName || "" }); }
+  for (const c of L) { const id = cosId(c.id); if (have.has(id)) continue; d.items.push({ id, t: "cosm", cat: c.family, sub: c.kindName, n: c.name, rang: c.rank, rar: c.rarName, price: c.price, desc: c.desc, origin: "Orbis Astra", epoch: "Intemporel", cosm: c.id, img: c.img || "", cicon: c.icon, ccss: c.css || "", ccol: c.color || "", pack: c.packName || "" }); }
 }
 const cosApi = () => globalThis.MANHWA?.cosmetics;
 async function getDBAsync() { await loadBase(); return getDB(); }
@@ -190,7 +193,7 @@ GM_HANDLERS.buy = async ({ id, actor: uuid, icon, typeName: tn }, userId) => {
     }
     /* 3. objet (ou cosmétique débloqué) */
     if (live.cosm) { try { if (cosApi()?.owns(actor, live.cosm)) throw new Error("déjà possédé"); await cosApi().unlock(actor, live.cosm, true); return { ok: true, name: live.n, stockLeft, msg: `${live.n} débloqué pour ${actor.name}.` }; }
-      catch (err) { try { await refund?.(); await unstock(); } catch (e2) {} return { ok: false, msg: `${live.n} : ${err.message} — paiement rendu.` }; } }
+      catch (err) { try { await refund?.(); await unstock(); } catch (e2) { console.debug("last-horizon-catalogue", e2); } return { ok: false, msg: `${live.n} : ${err.message} — paiement rendu.` }; } }
     try {
       const data = await itemData(live, M, db, icon); if (!data) throw new Error("gabarit d'objet introuvable");
       const [item] = await actor.createEmbeddedDocuments("Item", [data]); try { if (typeof item?.reloadTemplate === "function") await item.reloadTemplate(); } catch (e) { console.warn(MOD, e); }
@@ -272,7 +275,8 @@ function entryFromItem(item, db, place, prev = {}) {
   const rn = cfg ? nameIn(cfg.rarities, s.rarity) : (s.rarity ?? s.rar);
   const rar = (db.rars || []).find(r => nrmC(r.name) === nrmC(rn))?.name || prev.rar || rn || db.rars?.[1]?.name || "Commun";
   const en = cfg ? nameIn(cfg.elements, s.element) : s.element; const elem = (db.elems || []).find(x => nrmC(x.name) === nrmC(en))?.name || (en && nrmC(en) !== "none" && nrmC(en) !== "aucun" ? en : prev.elem || "");
-  const on = cfg ? nameIn(cfg.origins, s.origin) : s.origin;
+  /* 3.14 : un lieu de l'univers (« @clé|nom », Fiche 1.69) est rangé sous son nom */
+  const on = (typeof s.origin === "string" && s.origin.startsWith("@") ? (globalThis.MANHWA?.places?.label?.(s.origin) || s.origin.split("|").pop()) : "") || (cfg ? nameIn(cfg.origins, s.origin) : s.origin);
   const e = { ...prev, ...place, n: item.name, rang, rar, price: Number(s.value ?? s.price) || prev.price || 0, desc: plain(s.description) || prev.desc || "", src: item.uuid };
   const lore = plain(s.lore); if (lore) e.lore = lore; else delete e.lore;
   const cond = plain(s.condition); if (cond) e.cond = cond; else if (!prev.cond) delete e.cond;
@@ -486,7 +490,7 @@ async function itemData(e, M0, db, icon) { let M = M0; db = db || getDB() || {};
     const sys = { category, rank: msMatch(cfg.ranks, e.rang) || cfg.ranks[0]?.key || "", rarity: msMatch(cfg.rarities, e.rar), quantity: 1, value: Number(e.price) || 0, description: desc };
     if (e.elem) sys.element = msMatch(cfg.elements, e.elem) || "";
     if (["skill", "companion"].includes(e.t)) sys.level = 1;
-    if (e.origin) sys.origin = msMatch(cfg.origins, e.origin) || e.origin;
+    if (e.origin) { let pv = ""; try { pv = globalThis.MANHWA?.places?.fromName?.(e.origin) || ""; } catch (err) { console.debug(MOD, err); } sys.origin = msMatch(cfg.origins, e.origin) || pv || e.origin; }
     if (e.brand) sys.manufacturer = e.brand;
     if (e.lore) sys.lore = `<p>${esc(e.lore)}</p>`;
     if (e.cond) sys.condition = `<p>${esc(e.cond)}</p>`;   /* Manhwa Sheet ≥ 1.24.3 : champ « Condition d'obtention » des titres */
@@ -497,7 +501,7 @@ async function itemData(e, M0, db, icon) { let M = M0; db = db || getDB() || {};
   const csb = game.system.id === "custom-system-builder";
   if (csb) {
     /* Fiche Manhwa actif : ses templates, ses onglets */
-    const fm = game.modules.get("fiche-manhwa"); if (fm?.active && fm.api?.templateFor) { const r = fm.api.templateFor(e); if (r) return { ...base, type: M.itemType || "equippableItem", system: { ...(r.system || {}), template: r.template.id, props: r.props, description: desc } }; ui.notifications.error("Templates de la Fiche Manhwa introuvables ou non visibles : le MJ doit ouvrir Configuration → Fiche Manhwa → « Créer les manquants », puis donner aux joueurs le droit Observateur sur les templates (fait automatiquement par Fiche Manhwa ≥ 1.4)."); return null; }
+    /* 3.15 : branchement vers l'ancienne fiche (fiche-manhwa) retiré */
     let tpl = tplByKey(templateKeyFor(e));
     if (!tpl && game.user.isGM) { await ensureTemplates(false, true); tpl = tplByKey(templateKeyFor(e)); }
     if (tpl) {

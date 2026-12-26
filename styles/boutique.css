@@ -863,3 +863,20 @@ body.performance-low .bq-amb .fr, body.performance-low .bq-amb .sh { animation: 
 .bq-ctx a { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 7px; cursor: pointer; color: #e8f1ff; }
 .bq-ctx a i { width: 16px; text-align: center; color: #7fd6ff; }
 .bq-ctx a:hover { background: #38e0ff1f; color: #fff; }
+
+/* 3.12.1 · barre du catalogue : filtres Monde / Époque, « Classer » et « Tri » plus compacts pour tenir sur une ligne */
+.bq-ctool select { width: auto !important; flex: 0 0 auto; max-width: 170px; }
+.bq-ctool .bq-search { flex: 1 1 140px; min-width: 120px; max-width: 260px; }
+.bq-rsec.t-grp .bq-rband .bq-rkb b i { font-size: .9em; }
+
+
+/* ───────── 3.14 · filtre « Monde » : bouton qui ouvre le sélecteur de lieux de la Fiche (galaxie › système › planète › lune) ───────── */
+.bq-wbtn { --wc: #8a8f9e; max-width: 260px; gap: 7px; }
+.bq-wbtn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bq-wbtn .bq-wdot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--wc); box-shadow: 0 0 7px var(--wc); }
+.bq-wbtn:not(.on) .bq-wdot { background: transparent; box-shadow: none; border: 1px solid #ffffff66; }
+.bq-wbtn .fa-chevron-down { flex: none; font-size: 9px; opacity: .65; }
+.bq-wbtn.on { border-color: var(--wc); box-shadow: 0 0 10px -3px var(--wc); }
+.pk-bar .pk-wslot { display: inline-flex; }
+.pk-bar .bq-wbtn { height: 38px; padding: 0 12px; display: inline-flex; align-items: center; background: #121b3e; border: 1px solid #4a64a8; color: #fff; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 14px; }
+.pk-bar .bq-wbtn.on { border-color: var(--wc); }
