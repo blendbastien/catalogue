@@ -1,8 +1,8 @@
 {
   "id": "last-horizon-catalogue",
-  "title": "Boutique - Manhwa",
-  "description": "La Boutique du Système : le MJ compose des blocs d'objets tirés du catalogue complet (15 000 objets), avec niveaux de boutique par personnage (Novice → Mythique), étiquettes, groupes, promotions et offres groupées, stock partagé, panier ou achat direct, historique avec annulation, Signal Quotidien (récompenses journalières), thèmes des événements et bandeau des nouvelles du cosmos. Achat créant l'objet sur la fiche (Manhwa Sheet ou Custom System Builder).",
-  "version": "3.15.0",
+  "title": "Boutique - Manhwa (essai RPG)",
+  "description": "Boutique RPG pour Foundry VTT 13. Offres liées à des objets du monde ou des compendiums, catalogue, inventaire et gestion MJ. Version d’essai.",
+  "version": "4.0.0",
   "authors": [
     {
       "name": "Bastien"
@@ -18,7 +18,9 @@
   "styles": [
     "styles/catalogue.css",
     "styles/catbg.css",
-    "styles/boutique.css"
+    "styles/boutique.css",
+    "styles/orbis.css",
+    "styles/intendance.css"
   ],
   "relationships": {
     "recommends": [
@@ -39,7 +41,8 @@
       }
     ]
   },
-  "manifest": "https://github.com/blendbastien/catalogue/releases/latest/download/module.json",
-  "download": "https://github.com/blendbastien/catalogue/releases/latest/download/last-horizon-catalogue.zip",
-  "url": "https://github.com/blendbastien/catalogue"
+  "manifest": "https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-rpg-4.0/module.json",
+  "download": "https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-rpg-4.0/distribution/last-horizon-catalogue.zip",
+  "url": "https://github.com/blendbastien/catalogue",
+  "socket": true
 }

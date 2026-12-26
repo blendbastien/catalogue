@@ -8,7 +8,7 @@ const fa = i => `<i class="fa-solid ${i}"></i>`;
 
 export async function pickEntries({ title = "Choisir dans le Catalogue", multi = true, selected = [], blocks = true } = {}) {
   const d = db(); const items = d.items || []; if (!items.length) { ui.notifications.warn("Le Catalogue est vide."); return null; }
-  const picked = new Set(selected || []); const S = shop(); const blk = blocks ? S.blocks.filter(b => (b.items || []).some(x => !x.tag)) : [];
+  const picked = new Set(selected || []); const S = shop(); const blk = blocks ? S.blocks.map(b => ({ ...b, items: (b.items || []).filter(it => !it.source) })).filter(b => b.items.some(x => !x.tag)) : [];
   const types = (d.types || []).map(t => ({ ...t, cats: (d.cats || []).filter(c => c.type === t.id).map(c => ({ ...c, subs: (c.subs || []).map(x => typeof x === "string" ? x : x.name) })) }));
   const count = new Map(); for (const e of items) { count.set(e.t, (count.get(e.t) || 0) + 1); count.set(`${e.t}|${e.cat}`, (count.get(`${e.t}|${e.cat}`) || 0) + 1); count.set(`${e.t}|${e.cat}|${e.sub}`, (count.get(`${e.t}|${e.cat}|${e.sub}`) || 0) + 1); }
   const ranks = (d.ranks || []).map(r => r.id); const rars = (d.rars || []).map(r => r.name);
@@ -48,4 +48,4 @@ export async function pickEntries({ title = "Choisir dans le Catalogue", multi =
     buttons: [{ action: "ok", label: multi ? "Ajouter la sélection" : "Choisir", icon: "fa-solid fa-check", default: true, callback: () => [...picked] }, { action: "cancel", label: "Annuler" }], rejectClose: false }).then(r => Array.isArray(r) ? r : null);
 }
 /* blocs de la Boutique (pour remplir une bannière du gacha) */
-export const shopBlocks = () => shop().blocks.map(b => ({ id: b.id, name: b.name || "Bloc", ids: (b.items || []).filter(x => !x.tag).map(x => x.id) }));
+export const shopBlocks = () => shop().blocks.map(b => ({ id: b.id, name: b.name || "Bloc", ids: (b.items || []).filter(x => !x.tag && !x.source).map(x => x.id) })).filter(b => b.ids.length);

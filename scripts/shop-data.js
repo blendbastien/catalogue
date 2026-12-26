@@ -57,9 +57,12 @@ export const shop = () => { const s = game.settings.get(MOD, "shop"); const o = 
 const SHOP_LOCK = `set:${MOD}.shop`;
 /** modifie la boutique (MJ) sous verrou ; fn(shop) rend false pour ne rien écrire */
 export async function editShop(fn) { if (!game.user.isGM) return false; return C.withLock(SHOP_LOCK, async () => { const s = shop(); const r = await fn(s); if (r === false) return false;
+  await writeShop(s); return true; }); }
+async function writeShop(s) {
   if (gmShared()) s.groups = foundry.utils.deepClone(game.settings.get(MOD, "shop")?.groups || []);
   if (s.eventRaw !== undefined) { if (s.event === s.eventResolved) s.event = s.eventRaw; } delete s.eventRaw; delete s.eventResolved;   /* les groupes partagés ne s'écrivent que dans la Fiche */
-  await game.settings.set(MOD, "shop", s); return true; }); }
+  await game.settings.set(MOD, "shop", s);
+}
 
 /* ── personnages ── */
 export const shopOf = a => ({ lv: 1, tags: [], bought: {}, ...(a?.flags?.[MOD]?.shop || {}) });
@@ -74,7 +77,29 @@ export const inGroup = (a, gid, s = shop()) => !!s.groups.find(g => g.id === gid
 let _db = null, _dbKey = null, _idx = null;
 export function db() { let k = ""; try { k = String(game.settings.get(MOD, "delta") || ""); } catch (e) { console.debug("last-horizon-catalogue", e); } if (_db && k === _dbKey) return _db; const d = C.getDB?.(); if (d) { _db = d; _dbKey = k; _idx = null; } return d || { items: [], ranks: [], rars: [], types: [], cats: [] }; }
 export const dbDirty = () => { _db = null; _idx = null; };
-export function entry(id) { const d = db(); if (!_idx) { _idx = new Map(); for (const e of d.items || []) _idx.set(e.id, e); } return _idx.get(id) || null; }
+/* Index séparé. Le catalogue, le Signal et le Gacha gardent leurs propres
+ * identifiants. Le lien disparaît quand la dernière offre est retirée. */
+let sourceSettings = null, sourceIndex = new Map();
+function sourceById(id) {
+  const raw = game.settings.get(MOD, "shop");
+  if (sourceSettings !== raw) {
+    sourceSettings = raw;
+    sourceIndex = new Map();
+    for (const b of raw?.blocks || []) for (const it of b.items || []) {
+      if (!it.source?.direct || it.source.id !== it.id) continue;
+      const e = foundry.utils.deepClone(it.source);
+      if (!e.price && (it.price == null || it.price === "")) { e.noPrice = true; e.missing = true; }
+      sourceIndex.set(it.id, e);
+    }
+  }
+  return sourceIndex.get(id);
+}
+export function entry(id) {
+  if (typeof id === "string" && id.startsWith("SRC-")) {
+    const source = sourceById(id);
+    if (source) return source;
+  }
+  const d = db(); if (!_idx) { _idx = new Map(); for (const e of d.items || []) _idx.set(e.id, e); } return _idx.get(id) || null; }
 export const rankIdx = r => Math.max(0, (db().ranks || []).findIndex(x => x.id === r));
 export const rarIdx = r => { const i = (db().rars || []).findIndex(x => x.name === r); return i < 0 ? 0 : i; };
 /* 3.2 : couleurs d'affichage façon jeu vidéo (lisibles sur fond sombre) ; repli sur celles du catalogue */
@@ -92,8 +117,9 @@ const TYPE_ICON3D = {}; for (const k of Object.keys(CAT_BG)) { const t = k.split
 const icon3d = slug => route(`modules/${MOD}/icons2d/${slug}.svg`);
 /** image d'un objet : l'icône 3D de sa catégorie (repli : celle du type) */
 export function picOrIcon(e) { if (!e) return { pic: icon3d(TYPE_ICON3D.item || "item-consommables"), m3d: true };
+  const pic = e.img || C.picOf?.(e.id); if (pic) return { pic: route(pic) };
   const sl = catSlug(e.t, e.cat); if (CAT_ICONS.has(sl)) return { pic: icon3d(sl), m3d: true }; if (TYPE_ICON3D[e.t]) return { pic: icon3d(TYPE_ICON3D[e.t]), m3d: true };
-  const p = e.img || C.picOf?.(e.id); if (p) return { pic: route(p) }; const d = db();
+  const d = db();
   const c = (d.cats || []).find(c => c.type === e.t && c.name === e.cat); const ic = e.icon || c?.subs?.find(s => s.name === e.sub)?.icon || c?.icon || (d.types || []).find(t => t.id === e.t)?.icon; return { icon: route(C.iconPath?.(ic)) }; }
 /** 3.11 : visuel d'un cosmétique (sticker, aperçu du fond d'écran, ou icône dans la couleur de sa famille) */
 export function cosPic(e) { if (!e?.cosm) return ""; if (e.img) return `<img class="bq-cosp" src="${esc(route(e.img))}" alt="" loading="lazy">`;
@@ -106,9 +132,12 @@ export const catIcon3d = (t, c) => { const sl = catSlug(t, c); return CAT_ICONS.
 export function levelFor(e, s = shop()) { const r = rankIdx(e?.rang), q = rarIdx(e?.rar); for (let i = 0; i < s.levels.length; i++) { const L = s.levels[i]; if (r <= rankIdx(L.rank) && q <= rarIdx(L.rar)) return i + 1; } return 11; }
 
 /* ── prix : réduction de l'offre × promotion du bloc, puis offre groupée (« 2e à −50 % », « 2e offert », pack) ── */
-export function unitPrice(it, b) { const e = it.tag ? null : entry(it.id); const base = it.tag ? Number(it.price) || 0 : Number(e?.price) || 0;
+export function unitPrice(it, b) { const base = basePrice(it);
   let p = base * (1 - (Number(it.pct) || 0) / 100); if (b?.promo?.on) p *= 1 - (Number(b.promo.pct) || 0) / 100; return Math.max(0, Math.round(p)); }
-export function basePrice(it) { return it.tag ? Number(it.price) || 0 : Number(entry(it.id)?.price) || 0; }
+export function basePrice(it) {
+  if (it.tag || (it.source && it.price != null && it.price !== "")) return Number(it.price) || 0;
+  return Number(entry(it.id)?.price) || 0;
+}
 export function totalPrice(it, b, q) { q = Math.max(0, Math.floor(q)); const u = unitPrice(it, b); const d = it.deal; if (!d || !d.k || q < 2) return u * q;
   const n = Math.max(2, Number(d.n) || 2), pc = Math.max(0, Math.min(100, Number(d.pct) || 0));
   if (d.k === "nth") { const k = Math.floor(q / n); return u * (q - k) + Math.round(u * (1 - pc / 100)) * k; }
@@ -132,7 +161,7 @@ export function itemAccess(a, it, s = shop()) { if (it.tag || (game.user.isGM &&
 export function visibleFor(a, s = shop(), mode = game.settings.get(MOD, "lockedMode")) {
   const out = [];
   for (const b of s.blocks) { const ba = blockAccess(a, b, s); if (!ba.ok && (ba.silent || mode === "hide")) continue;
-    const items = []; for (const it of b.items || []) { const e = it.tag ? null : entry(it.id); if (!it.tag && !e) { if (game.user.isGM && !a) items.push({ it, e: null, lock: null }); continue; }
+    const items = []; for (const it of b.items || []) { const e = it.tag ? null : entry(it.id); if (!it.tag && (!e || e.missing)) { if (game.user.isGM && !a) items.push({ it, e, lock: null }); continue; }
       const ia = ba.ok ? itemAccess(a, it, s) : ba; if (!ia.ok && mode === "hide") continue; items.push({ it, e, lock: ia.ok ? null : ia }); }
     if (!items.length && !(game.user.isGM && !a)) continue; out.push({ b, lock: ba.ok ? null : ba, items }); }
   return out;
@@ -141,21 +170,43 @@ export const findItem = (s, k) => { for (const b of s.blocks) { const it = (b.it
 export const blocksWith = (s, id) => s.blocks.filter(b => (b.items || []).some(x => x.id === id));
 
 /* ── achat (exécuté chez le MJ, une opération à la fois) ── */
+/* Le montant présenté est une condition d'achat, jamais la source du prix.
+ * Le MJ refait le calcul avec la boutique courante sous verrou. */
+export function quote(it, b, q) {
+  const count = it.tag || entry(it.id)?.cosm ? 1 : Number(q);
+  return { k: it.k, q: count, expected: totalPrice(it, b, count), offerId: it.tag || it.id };
+}
 export async function buy(actor, lines) {
   if (!actor) return { ok: false, msg: "Aucun personnage." };
-  const r = await C.gmDo("shopBuy", { actor: actor.uuid, lines: lines.map(l => ({ k: l.k, q: Math.max(1, Math.floor(l.q)) })) });
+  const current = shop();
+  const order = lines.map(l => {
+    const f = findItem(current, l.k);
+    if (!f) return { k: l.k, q: l.q };
+    const x = quote(f.it, f.b, l.q);
+    return { ...x, expected: l.expected ?? x.expected, offerId: l.offerId ?? x.offerId };
+  });
+  const r = await C.gmDo("shopBuy", { actor: actor.uuid, lines: order });
   if (r?.msg) ui.notifications[r.ok ? "info" : "warn"](r.msg); return r;
 }
 async function handleBuy({ actor: uuid, lines }, userId) {
   const user = game.users.get(userId); const actor = await fromUuid(uuid); if (!user || !actor) return { ok: false, msg: "Personnage introuvable." };
+  if (actor.documentName !== "Actor") return { ok: false, msg: "Personnage invalide." };
+  if (!user.isGM && (!game.settings.get(MOD, "playersCanOpen") || !game.settings.get(MOD, "playersCanBuy"))) return { ok: false, msg: "Les achats sont fermés." };
   if (!user.isGM && !actor.testUserPermission(user, "OWNER")) return { ok: false, msg: "Ce personnage n'est pas à toi." };
   if (!user.isGM && !hasShopSkill(actor)) return { ok: false, msg: `Il faut la compétence « ${game.settings.get(MOD, "shopSkill")} » pour acheter.` };
   if (!Array.isArray(lines) || !lines.length) return { ok: false, msg: "Rien à acheter." };
   await C.getDBAsync(); const M = C.buyMapping(); const cr = cur();
   return C.actorLock(actor, () => C.withLock(SHOP_LOCK, async () => {
     const s = shop(); const st = shopOf(actor); const bought = { ...(st.bought || {}) }; const plan = []; let total = 0;
-    for (const l of lines) { const f = findItem(s, l.k); if (!f) return { ok: false, msg: "Une offre n'existe plus." }; const { b, it } = f; const e = it.tag ? null : entry(it.id);
-      if (!it.tag && !e) return { ok: false, msg: "Objet introuvable au catalogue." };
+    const keys = new Set();
+    for (const l of lines) {
+      if (!l || typeof l.k !== "string" || keys.has(l.k) || !Number.isSafeInteger(l.q) || l.q < 1)
+        return { ok: false, msg: "Quantité invalide ou ligne en double." };
+      keys.add(l.k);
+      const f = findItem(s, l.k); if (!f) return { ok: false, msg: "Une offre n'existe plus." }; const { b, it } = f; const e = it.tag ? null : entry(it.id);
+      if (!it.tag && (!e || e.missing)) return { ok: false, msg: e?.noPrice ? "Prix à confirmer par le MJ." : "Objet introuvable." };
+      if (it.tag && !s.tags.some(t => t.id === it.tag)) return { ok: false, msg: "Étiquette introuvable." };
+      if (l.offerId !== undefined && l.offerId !== (it.tag || it.id)) return { ok: false, msg: "L’offre a changé." };
       if (!user.isGM) { const ba = blockAccess(actor, b, s); if (!ba.ok) return { ok: false, msg: `« ${b.name} » n'est pas accessible.` }; const ia = itemAccess(actor, it, s); if (!ia.ok) return { ok: false, msg: `Niveau insuffisant pour ${e?.n}.` }; }
       const name = it.tag ? (s.tags.find(t => t.id === it.tag)?.name || "Étiquette") : e.n;
       if (it.tag && (st.tags || []).includes(it.tag)) return { ok: false, msg: `Tu as déjà l'étiquette « ${name} ».` };
@@ -163,26 +214,92 @@ async function handleBuy({ actor: uuid, lines }, userId) {
       if (e?.cosm) { const CA = globalThis.MANHWA?.cosmetics; if (!CA) return { ok: false, msg: "Manhwa Sheet est requis pour les cosmétiques." }; if (e.cosm.startsWith("phone:") && !game.users.some(u => !u.isGM && actor.testUserPermission(u, "OWNER"))) return { ok: false, msg: `${name} : ce personnage n'a pas de joueur (le téléphone se débloque pour un joueur).` }; if (CA.owns(actor, e.cosm) || plan.some(p => p.e?.cosm === e.cosm)) return { ok: false, msg: `${name} : déjà débloqué.` }; }
       if (it.stock != null && it.stock !== "" && Number(it.stock) < q) return { ok: false, msg: Number(it.stock) > 0 ? `Plus que ${it.stock} × ${name} en stock.` : `${name} : épuisé.` };
       if (Number(it.limit) > 0 && (bought[it.k] || 0) + q > Number(it.limit)) return { ok: false, msg: `${name} : limite de ${it.limit} par personnage.` };
-      const price = totalPrice(it, b, q); total += price; plan.push({ b, it, e, q, price, name }); bought[it.k] = (bought[it.k] || 0) + q; }
-    const goldPath = M.actorGoldPath; const gold = Number(foundry.utils.getProperty(actor, goldPath));
-    if (total && M.deduct !== false) { if (!Number.isFinite(gold)) return { ok: false, msg: "Portefeuille introuvable sur la fiche." }; if (gold < total && !user.isGM) return { ok: false, msg: `Fonds insuffisants : ${fmtFull(gold)} ${cr} pour ${fmtFull(total)} ${cr}.` }; }
-    /* stock d'abord, puis paiement, puis objets ; tout est rendu si la création échoue */
-    for (const p of plan) if (p.it.stock != null && p.it.stock !== "") p.it.stock = Math.max(0, Number(p.it.stock) - p.q);
-    await game.settings.set(MOD, "shop", s);
-    const restoreStock = async () => { const s2 = shop(); for (const p of plan) { const f = findItem(s2, p.it.k); if (f && f.it.stock != null && f.it.stock !== "") f.it.stock = Number(f.it.stock) + p.q; } await game.settings.set(MOD, "shop", s2); };
-    if (total && M.deduct !== false) await actor.update({ [goldPath]: gold - total });
-    const made = []; const unl = []; const newTags = [...(st.tags || [])];
+      const price = totalPrice(it, b, q);
+      if (!Number.isSafeInteger(price) || price < 0 || !Number.isSafeInteger(total + price) ||
+          ((it.source || l.expected !== undefined) && price !== l.expected))
+        return { ok: false, msg: "Le prix a changé. Vérifie le panier avant de confirmer." };
+      total += price; plan.push({ b, it, e, q, price, name }); bought[it.k] = (bought[it.k] || 0) + q; }
+    /* Résoudre toutes les sources avant la première écriture. Une offre
+     * cassée ou modifiée ne doit pas débiter le reste du panier. */
+    for (const p of plan) {
+      if (p.it.tag || p.e.cosm) continue;
+      try { p.data = await C.itemData(p.e, M, db()); }
+      catch (err) {
+        console.warn(MOD, "Article indisponible", err);
+        return { ok: false, msg: "Objet indisponible ou modifié. Vérifie les offres avant de réessayer." };
+      }
+      if (!p.data) return { ok: false, msg: "Gabarit d’objet introuvable." };
+      p.stack = foundry.utils.hasProperty(p.data, "system.quantity");
+      if (!p.stack && p.q > 50) return { ok: false, msg: "Limite de 50 exemplaires pour cet objet non empilable." };
+    }
+    const goldPath = M.actorGoldPath, gold = Number(foundry.utils.getProperty(actor, goldPath));
+    const debit = total > 0 && M.deduct !== false;
+    if (debit && !Number.isFinite(gold)) return { ok: false, msg: "Portefeuille introuvable sur la fiche." };
+    if (debit && gold < total && !user.isGM) return { ok: false, msg: `Fonds insuffisants : ${fmtFull(gold)} ${cr} pour ${fmtFull(total)} ${cr}.` };
+    const made = [], unlocked = [], newTags = [...(st.tags || [])];
+    let stockWritten = false, paid = false, limitsWritten = false;
     try {
-      for (const p of plan) { if (p.it.tag) { if (!newTags.includes(p.it.tag)) newTags.push(p.it.tag); continue; }
-        if (p.e?.cosm) { await globalThis.MANHWA.cosmetics.unlock(actor, p.e.cosm, true); unl.push(p.e.cosm); continue; }
-        const data = await C.itemData(p.e, M, db()); if (!data) throw new Error("gabarit d'objet introuvable");
-        if (foundry.utils.hasProperty(data, "system.quantity")) { foundry.utils.setProperty(data, "system.quantity", p.q); const [it] = await actor.createEmbeddedDocuments("Item", [data]); if (it) made.push(it.id); }
-        else { const list = await actor.createEmbeddedDocuments("Item", Array.from({ length: Math.min(p.q, 50) }, () => foundry.utils.deepClone(data))); made.push(...list.map(i => i.id)); } }
-    } catch (err) { console.error(MOD, "achat interrompu, tout est rendu", err); try { for (const c of unl) await globalThis.MANHWA?.cosmetics?.unlock(actor, c, false); if (made.length) await actor.deleteEmbeddedDocuments("Item", made); if (total && M.deduct !== false) await actor.update({ [goldPath]: Number(foundry.utils.getProperty(actor, goldPath)) + total }); await restoreStock(); } catch (e2) { console.error(MOD, e2); } return { ok: false, msg: `Achat interrompu (${err.message}).` }; }
-    await actor.update({ [`flags.${MOD}.shop.bought`]: bought, [`flags.${MOD}.shop.tags`]: newTags });
-    await logAdd({ id: uid(), t: Date.now(), u: userId, un: user.name, a: actor.uuid, an: actor.name, lines: plan.map(p => ({ k: p.it.k, b: p.b.id, bn: p.b.name, id: p.it.id || null, tag: p.it.tag || null, cosm: p.e?.cosm || null, n: p.name, q: p.q, price: p.price })), total, items: made });
-    if (game.settings.get(MOD, "chatOnBuy")) ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), whisper: game.users.filter(u => u.isGM || actor.testUserPermission(u, "OWNER")).map(u => u.id),
-      content: `<div class="bq-chat"><b>◆ Boutique</b><br>${esc(actor.name)} achète ${plan.map(p => `<b>${esc(p.name)}</b>${p.q > 1 ? ` ×${p.q}` : ""}`).join(", ")}${total ? ` — ${fmtFull(total)} ${esc(cr)}` : ""}</div>` });
+      const limited = plan.filter(p => p.it.stock != null && p.it.stock !== "");
+      if (limited.length) {
+        for (const p of limited) p.it.stock = Number(p.it.stock) - p.q;
+        await writeShop(s);
+        stockWritten = true;
+      }
+      if (debit) {
+        const updated = await actor.update({ [goldPath]: gold - total });
+        if (updated === false || updated === null) throw new Error("Paiement refusé.");
+        paid = true;
+      }
+      for (const p of plan) {
+        if (p.it.tag) { if (!newTags.includes(p.it.tag)) newTags.push(p.it.tag); continue; }
+        if (p.e?.cosm) {
+          if (await globalThis.MANHWA.cosmetics.unlock(actor, p.e.cosm, true) === false) throw new Error("Déblocage refusé.");
+          unlocked.push(p.e.cosm);
+          continue;
+        }
+        if (p.stack) foundry.utils.setProperty(p.data, "system.quantity", p.q);
+        const batch = p.stack ? [p.data] : Array.from({ length: p.q }, () => foundry.utils.deepClone(p.data));
+        const docs = await actor.createEmbeddedDocuments("Item", batch);
+        const ids = (docs || []).map(doc => doc?.id).filter(Boolean);
+        made.push(...ids);
+        if (ids.length !== batch.length) throw new Error("Remise incomplète.");
+      }
+      const updated = await actor.update({ [`flags.${MOD}.shop.bought`]: bought, [`flags.${MOD}.shop.tags`]: newTags });
+      if (updated === false || updated === null) throw new Error("Limites non enregistrées.");
+      limitsWritten = true;
+      await logAdd({ id: uid(), t: Date.now(), u: userId, un: user.name, a: actor.uuid, an: actor.name,
+        lines: plan.map(p => ({ k: p.it.k, b: p.b.id, bn: p.b.name, id: p.it.id || null, tag: p.it.tag || null,
+          cosm: p.e?.cosm || null, n: p.name, q: p.q, price: p.price })), total, debited: paid, items: made });
+    } catch (err) {
+      console.warn(MOD, "Achat interrompu", err);
+      /* Les restaurations sont indépendantes : même si l'une échoue,
+       * tenter les autres et signaler au MJ le besoin de vérification. */
+      let incomplete = false;
+      const restore = async fn => {
+        try { const r = await fn(); if (r === false || r === null) incomplete = true; }
+        catch (error) { incomplete = true; console.error(MOD, "Restauration", error); }
+      };
+      if (made.length) await restore(() => actor.deleteEmbeddedDocuments("Item", made));
+      for (const id of unlocked) await restore(() => globalThis.MANHWA.cosmetics.unlock(actor, id, false));
+      if (paid) await restore(() => actor.update({ [goldPath]: gold }));
+      if (limitsWritten) {
+        const prior = { ...st.bought };
+        for (const p of plan) if (!(p.it.k in prior)) prior[`-=${p.it.k}`] = null;
+        await restore(() => actor.update({ [`flags.${MOD}.shop.bought`]: prior, [`flags.${MOD}.shop.tags`]: st.tags || [] }));
+      }
+      if (stockWritten) await restore(async () => {
+        const fresh = shop();
+        for (const p of plan) {
+          const f = findItem(fresh, p.it.k);
+          if (f && f.it.stock != null && f.it.stock !== "") f.it.stock = Number(f.it.stock) + p.q;
+        }
+        await writeShop(fresh);
+      });
+      if (incomplete) ui.notifications.error("Achat interrompu. Vérifie le stock et l’inventaire du personnage.");
+      return { ok: false, msg: incomplete ? "Restauration incomplète. Préviens le MJ." : "Achat annulé. Le stock et le paiement sont rétablis." };
+    }
+    if (game.settings.get(MOD, "chatOnBuy")) Promise.resolve().then(() => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), whisper: game.users.filter(u => u.isGM || actor.testUserPermission(u, "OWNER")).map(u => u.id),
+      content: `<div class="bq-chat"><b>◆ Boutique</b><br>${esc(actor.name)} achète ${plan.map(p => `<b>${esc(p.name)}</b>${p.q > 1 ? ` ×${p.q}` : ""}`).join(", ")}${total ? ` — ${fmtFull(total)} ${esc(cr)}` : ""}</div>` })).catch(err => console.warn(MOD, err));
     return { ok: true, total, msg: `${plan.map(p => `${p.name}${p.q > 1 ? ` ×${p.q}` : ""}`).join(", ")} → ${actor.name}${total ? ` (${fmtFull(total)} ${cr})` : ""}.` };
   }));
 }
@@ -193,12 +310,16 @@ export const shopLog = () => foundry.utils.deepClone(game.settings.get(MOD, "sho
 async function logAdd(e) { await C.withLock(LOG_LOCK, async () => { const l = shopLog(); l.push(e); while (l.length > 2000) l.shift(); await game.settings.set(MOD, "shopLog", { list: l }); }); }
 /** annule un achat : rembourse, retire les objets créés, remet le stock et les limites, retire les étiquettes achetées */
 export async function undo(id) {
-  if (!game.user.isGM) return; const e = shopLog().find(x => x.id === id); if (!e || e.undone) return;
+  if (!game.user.isGM) return;
+  return C.withLock(`undo:${MOD}:${id}`, () => undoOnce(id));
+}
+async function undoOnce(id) {
+  const e = shopLog().find(x => x.id === id); if (!e || e.undone) return;
   const actor = await fromUuid(e.a).catch(() => null); const M = C.buyMapping();
   if (actor) await C.actorLock(actor, async () => {
     const ids = (e.items || []).filter(i => actor.items.get(i)); if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids);
     for (const l of e.lines) if (l.cosm) await globalThis.MANHWA?.cosmetics?.unlock(actor, l.cosm, false);
-    if (e.total && M.deduct !== false) { const g = Number(foundry.utils.getProperty(actor, M.actorGoldPath)); if (Number.isFinite(g)) await actor.update({ [M.actorGoldPath]: g + e.total }); }
+    if (e.total && (e.debited ?? (M.deduct !== false))) { const g = Number(foundry.utils.getProperty(actor, M.actorGoldPath)); if (Number.isFinite(g)) await actor.update({ [M.actorGoldPath]: g + e.total }); }
     const st = shopOf(actor); const bought = { ...(st.bought || {}) }; for (const l of e.lines) bought[l.k] = Math.max(0, (bought[l.k] || 0) - l.q);
     const tags = (st.tags || []).filter(t => !e.lines.some(l => l.tag === t)); await actor.update({ [`flags.${MOD}.shop.bought`]: bought, [`flags.${MOD}.shop.tags`]: tags });
   });
@@ -222,9 +343,9 @@ export function gridPrice(e, g) { if (!e || !g) return null; const b = Number(g.
 export function anomalies(s = shop()) {
   const g = s.priceGrid || GRID_DEFAULT(); const out = []; const seen = new Map();
   for (const b of s.blocks) for (const it of b.items || []) { if (it.tag) continue; const e = entry(it.id); const w = [];
-    if (!e) { out.push({ b, it, e, w: ["Objet introuvable au catalogue"] }); continue; }
+    if (!e || e.missing) { out.push({ b, it, e, w: [e?.noPrice ? "Prix à confirmer" : e?.direct ? "Source introuvable" : "Objet introuvable au catalogue"] }); continue; }
     if (seen.has(it.id)) w.push(`Aussi dans « ${seen.get(it.id)} »`); else seen.set(it.id, b.name);
-    const gp = gridPrice(e, g); const p = Number(e.price) || 0; if (gp && (p < gp * (1 - g.tol / 100) || p > gp * (1 + g.tol / 100))) w.push(`Prix ${fmtShort(p)} hors grille (conseillé ${fmtShort(gp)})`);
+    const gp = gridPrice(e, g); const p = basePrice(it); if (gp && (p < gp * (1 - g.tol / 100) || p > gp * (1 + g.tol / 100))) w.push(`Prix ${fmtShort(p)} hors grille (conseillé ${fmtShort(gp)})`);
     if (!p) w.push("Prix à 0"); if (!String(e.desc || "").trim()) w.push("Pas de description");
     if (it.stock != null && it.stock !== "" && Number(it.stock) <= 0) w.push("Épuisé");
     if (levelFor(e, s) > 10) w.push("Aucun niveau ne l'autorise");
@@ -234,5 +355,5 @@ export function anomalies(s = shop()) {
 
 export function initShopData() {
   C.GM_HANDLERS.shopBuy = handleBuy;
-  Hooks.on("updateSetting", st => { if (st.key === `${MOD}.delta`) dbDirty(); });
+  Hooks.on("updateSetting", st => { if (st.key === `${MOD}.delta`) dbDirty(); if (st.key === `${MOD}.shop`) sourceSettings = null; });
 }

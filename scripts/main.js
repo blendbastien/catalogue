@@ -4,6 +4,7 @@ const BASE_URL = `modules/${MOD}/data/catalogue.json`;
 const { ApplicationV2 } = foundry.applications.api;
 import { C as SHOP_CORE, registerShopSettings, initShopData } from "./shop-data.js";
 import { ShopApp } from "./shop-app.js";
+import { publicHTML, linkedItemData, registerSources, linkSource, pickSource, refreshSources, rpgOf } from "./sources.js";
 import { initSignal, registerSignalTab } from "./signal.js";
 
 /* ───────────────── Réglages ───────────────── */
@@ -31,9 +32,9 @@ Hooks.once("init", () => {
   game.settings.register(MOD, "chatOnBuy", { name: "Message dans le chat à chaque achat", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "stockDecrement", { name: "Décrémenter le stock à l'achat", hint: "Un article dont le stock est géré perd un exemplaire à chaque achat.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "mapping", { scope: "world", config: false, type: Object, default: MAP_DEFAULT });
-  game.modules.get(MOD).api = { mapping: () => foundry.utils.deepClone(game.settings.get(MOD, "mapping") || {}), currentSeason, picOf, addToCatalogue, open: openBoutique, buy: buyEntry, give: giveEntry, importCompendium, getDB, setDB, loadBase, templates, templateKeys, ensureTemplates, templateKeyFor, itemData, shop: () => import("./shop-data.js").then(m => m.shop()) , pick: o => import("./picker.js").then(m => m.pickEntries(o)), blocks: () => import("./picker.js").then(m => m.shopBlocks()),
+  game.modules.get(MOD).api = { mapping: () => foundry.utils.deepClone(game.settings.get(MOD, "mapping") || {}), currentSeason, picOf, addToCatalogue, linkSource, pickSource, refreshSources, open: openBoutique, buy: buyEntry, give: giveEntry, importCompendium, getDB, setDB, loadBase, templates, templateKeys, ensureTemplates, templateKeyFor, itemData, shop: () => import("./shop-data.js").then(m => m.shop()) , pick: o => import("./picker.js").then(m => m.pickEntries(o)), blocks: () => import("./picker.js").then(m => m.shopBlocks()),
     /* 3.15 — pour le Gacha (qui lisait ces deux réglages directement) : les blocs tout de suite, et une clé qui change quand le Catalogue change */
-    blockList: () => { try { return (game.settings.get(MOD, "shop")?.blocks || []).map(b => ({ id: b.id, name: b.name || "Bloc", ids: (b.items || []).filter(x => !x.tag && x.id).map(x => x.id) })).filter(b => b.ids.length); } catch (e) { return []; } },
+    blockList: () => { try { return (game.settings.get(MOD, "shop")?.blocks || []).map(b => ({ id: b.id, name: b.name || "Bloc", ids: (b.items || []).filter(x => !x.tag && !x.source && x.id).map(x => x.id) })).filter(b => b.ids.length); } catch (e) { return []; } },
     dbKey: () => { try { return String(game.settings.get(MOD, "delta") || ""); } catch (e) { return ""; } }, icon2d: e => import("./shop-data.js").then(m => m.picOrIcon(e)?.pic || ""), visual: () => import("./shop-data.js").then(m => ({ picOrIcon: m.picOrIcon, catBg: m.catBg, tierClass: m.tierClass, rankColor: m.rankColor, rarColor: m.rarColor, entry: m.entry })), signalNextDay: () => import("./signal.js").then(m => m.nextDayAll()), editShop: fn => import("./shop-data.js").then(m => m.editShop(fn)), shopData: () => import("./shop-data.js").then(m => m.shop()),
     restockAll: () => import("./shop-data.js").then(m => m.editShop(s => { for (const b of s.blocks) for (const it of b.items || []) if (it.max) { it.stock = Number(it.max); it.restock = false; } })),
     promoTick: (n = 1) => import("./shop-data.js").then(m => m.editShop(s => { for (const b of s.blocks) if (b.promo?.on && Number(b.promo.days)) { b.promo.days = Math.max(0, Number(b.promo.days) - n); if (!b.promo.days && !Number(b.promo.hours)) b.promo.on = false; } })), admin: tab => import("./shop-gm.js").then(m => m.AdminApp.open(tab))};
@@ -63,7 +64,15 @@ function menuLogo() { try { if (!game.modules.get("gacha-manhwa")?.active) retur
 export const picOf = id => { const p = PICS.data?.map?.[id]; return p ? (/^(https?:|data:|\/)/.test(p) ? p : PICS.base + p) : ""; };
 const CFG_KEYS = ["meta", "ranks", "rars", "elems", "worlds", "epochs", "seasons", "levels", "types", "cats", "ticker"];
 let _base = null;
-async function loadBase() { if (!_base) _base = await (await fetch(BASE_URL)).json(); return _base; }
+let loadingBase;
+async function loadBase() {
+  if (_base) return _base;
+  if (!loadingBase) loadingBase = fetch(BASE_URL).then(response => {
+    if (!response.ok) throw new Error("Catalogue indisponible (" + response.status + ")");
+    return response.json();
+  }).then(data => _base = data).finally(() => { loadingBase = null; });
+  return loadingBase;
+}
 /* ── Manhwa Sheet : correspondance type|catégorie|sous-catégorie du Catalogue → feuille de l'arbre des objets (data/manhwa-map.json) ── */
 let _msMap = null;
 async function loadManhwaMap() { if (!_msMap) { try { _msMap = await (await fetch(`modules/${MOD}/data/manhwa-map.json`)).json(); } catch (e) { console.error(MOD, e); _msMap = {}; } } return _msMap; }
@@ -134,6 +143,7 @@ function fmtG(v, cur) { return Math.round(v || 0).toLocaleString("fr-FR") + " " 
 async function buyEntry(e, extra = {}) {
   const db = (await getDBAsync()) || {}; const cur = db.meta?.cur || "G";
   if (!game.user.isGM && !game.settings.get(MOD, "playersCanBuy")) return ui.notifications.warn("Les achats sont réservés au MJ.");
+  if (e?.direct) return ui.notifications.warn("Achète cet objet depuis son offre dans la Boutique.");
   const live = (db.items || []).find(x => x.id === e.id) || e;
   if (live.stock === 0) return ui.notifications.warn("Rupture de stock.");
   const actor = targetActor(); if (!actor) return ui.notifications.warn("Sélectionne un token ou assigne-toi un personnage.");
@@ -154,7 +164,7 @@ async function buyEntry(e, extra = {}) {
   if (!ok) return null;
   /* l'achat lui-même (stock, paiement, objet) est exécuté par le MJ actif, une opération à la fois : deux joueurs sur le dernier exemplaire,
    * un double clic, un paiement sans objet… ne peuvent plus arriver (2.14.0) */
-  const r = await gmDo("buy", { id: live.id, actor: actor.uuid, icon: extra.icon || null, typeName: extra.typeName || null });
+  const r = await gmDo("buy", { id: live.id, actor: actor.uuid, expected: Number(price), icon: extra.icon || null, typeName: extra.typeName || null });
   if (!r) return null; if (r.msg) ui.notifications[r.ok ? "info" : "warn"](r.msg); if (!r.ok) return null;
   return { item: { name: r.name }, actor, stockLeft: r.stockLeft };
 }
@@ -171,13 +181,19 @@ async function gmDo(op, data) {
   return new Promise(res => { const t = setTimeout(() => { WAITING.delete(rid); res({ ok: false, msg: "Le MJ n'a pas répondu." }); }, 15000); WAITING.set(rid, v => { clearTimeout(t); res(v); }); });
 }
 /* exécuté chez le MJ : vérifications refaites sur les données du moment, sous verrou du personnage ; paiement rendu si l'objet ne peut pas être créé */
-GM_HANDLERS.buy = async ({ id, actor: uuid, icon, typeName: tn }, userId) => {
+GM_HANDLERS.buy = async ({ id, actor: uuid, icon, typeName: tn, expected }, userId) => {
   const user = game.users.get(userId); const actor = await fromUuid(uuid); if (!user || !actor) return { ok: false, msg: "Personnage introuvable." };
   if (!user.isGM && !actor.testUserPermission(user, "OWNER")) return { ok: false, msg: "Ce personnage n'est pas à toi." };
   const db = (await getDBAsync()) || {}; const live = (db.items || []).find(x => x.id === id); if (!live) return { ok: false, msg: "Article introuvable." };
   if (!user.isGM && !game.settings.get(MOD, "playersCanBuy")) return { ok: false, msg: "Les achats sont réservés au MJ." };
+  if (expected !== undefined && expected !== Number(live.price || 0)) return { ok: false, msg: "Le prix a changé. Vérifie la nouvelle offre." };
   const cur = db.meta?.cur || "G"; const M = buyMapping(); const price = live.price || 0; const stockOn = game.settings.get(MOD, "stockDecrement") && live.stock != null && live.stock !== "";
   return actorLock(actor, async () => {
+    let prepared;
+    if (live.exact && live.src) {
+      try { prepared = await itemData(live, M, db, icon); }
+      catch { return { ok: false, msg: "Objet lié introuvable." }; }
+    }
     /* 1. stock réservé en premier (vérifié et décrémenté dans la même écriture) */
     let stockLeft = null;
     if (stockOn) { let short = false; const it = await patchItem(id, x => { const st = Number(x.stock); if (!Number.isFinite(st)) return false; if (st <= 0) { short = true; return false; } x.stock = st - 1; }); if (short) return { ok: false, msg: "Rupture de stock." }; if (it) stockLeft = Number(it.stock); }
@@ -188,16 +204,24 @@ GM_HANDLERS.buy = async ({ id, actor: uuid, icon, typeName: tn }, userId) => {
       const c = Number(foundry.utils.getProperty(actor, M.actorGoldPath));
       if (Number.isFinite(c)) {
         if (c < price) { if (!user.isGM) { await unstock(); return { ok: false, msg: `Fonds insuffisants : ${fmtG(c, cur)} disponibles.` }; } ui.notifications.warn(`Fonds insuffisants (${fmtG(c, cur)}), achat forcé par le MJ.`); }
-        await actor.update({ [M.actorGoldPath]: c - price }); refund = () => actor.update({ [M.actorGoldPath]: Number(foundry.utils.getProperty(actor, M.actorGoldPath)) + price });
+        try {
+          if (!await actor.update({ [M.actorGoldPath]: c - price })) throw new Error("Paiement refusé.");
+        } catch (err) {
+          console.warn(MOD, err);
+          await unstock();
+          return { ok: false, msg: "Paiement refusé. Achat annulé." };
+        }
+        refund = () => actor.update({ [M.actorGoldPath]: Number(foundry.utils.getProperty(actor, M.actorGoldPath)) + price });
       } else if (user.isGM) ui.notifications.warn(`Portefeuille introuvable (${M.actorGoldPath}) — objet créé sans débit.`);
+      else { await unstock(); return { ok: false, msg: "Portefeuille introuvable." }; }
     }
     /* 3. objet (ou cosmétique débloqué) */
     if (live.cosm) { try { if (cosApi()?.owns(actor, live.cosm)) throw new Error("déjà possédé"); await cosApi().unlock(actor, live.cosm, true); return { ok: true, name: live.n, stockLeft, msg: `${live.n} débloqué pour ${actor.name}.` }; }
       catch (err) { try { await refund?.(); await unstock(); } catch (e2) { console.debug("last-horizon-catalogue", e2); } return { ok: false, msg: `${live.n} : ${err.message} — paiement rendu.` }; } }
     try {
-      const data = await itemData(live, M, db, icon); if (!data) throw new Error("gabarit d'objet introuvable");
-      const [item] = await actor.createEmbeddedDocuments("Item", [data]); try { if (typeof item?.reloadTemplate === "function") await item.reloadTemplate(); } catch (e) { console.warn(MOD, e); }
-      if (game.settings.get(MOD, "chatOnBuy")) ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: `<div class="bq-chat"><b>◆ ${esc(db.meta?.name || "Boutique")}</b><br>${esc(actor.name)} acquiert <b>${esc(live.n)}</b> (rang ${esc(live.rang)} · ${esc(live.rar)}) pour ${fmtG(price, cur)}.</div>` }).catch(() => {});
+      const data = prepared || await itemData(live, M, db, icon); if (!data) throw new Error("gabarit d'objet introuvable");
+      const [item] = await actor.createEmbeddedDocuments("Item", [data]); if (!item) throw new Error("Remise annulée."); try { if (typeof item?.reloadTemplate === "function") await item.reloadTemplate(); } catch (e) { console.warn(MOD, e); }
+      if (game.settings.get(MOD, "chatOnBuy")) Promise.resolve().then(() => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: `<div class="bq-chat"><b>◆ ${esc(db.meta?.name || "Boutique")}</b><br>${esc(actor.name)} acquiert <b>${esc(live.n)}</b> (rang ${esc(live.rang)} · ${esc(live.rar)}) pour ${fmtG(price, cur)}.</div>` })).catch(err => console.warn(MOD, err));
       if (stockOn) pushState(true);
       return { ok: true, name: item?.name || live.n, stockLeft, msg: `${live.n} ajouté à ${actor.name}.` };
     } catch (err) { console.error(MOD, "achat interrompu, paiement rendu", err); try { await refund?.(); await unstock(); } catch (e2) { console.error(MOD, e2); } return { ok: false, msg: `Achat interrompu (${err.message}) : paiement rendu.` }; }
@@ -232,12 +256,15 @@ async function giveEntry(e, extra = {}) {
     if (r.tell && n) ChatMessage.create({ speaker: { alias: db.meta?.name || "Le Catalogue" }, content: `<div class="bq-chat"><b>◆ ${esc(db.meta?.name || "Le Catalogue")} · Don</b><br>Cosmétique <b>${esc(live.n)}</b> débloqué → ${actors.map(a => esc(a.name)).join(", ")}</div>`, whisper: game.users.filter(u => u.isGM || actors.some(a => a.testUserPermission(u, "OWNER"))).map(u => u.id) });
     return; }
   const M = foundry.utils.mergeObject(foundry.utils.deepClone(MAP_DEFAULT), game.settings.get(MOD, "mapping"));
-  const data = await itemData(live, M, db, extra.icon); if (!data) return;
+  let data;
+  try { data = await itemData(live, M, db, extra.icon); }
+  catch (err) { return ui.notifications.warn(esc(err.message)); }
+  if (!data) return;
   const stack = foundry.utils.hasProperty(data, "system.quantity");
   if (stack) foundry.utils.setProperty(data, "system.quantity", r.qty);
   const batch = stack ? [data] : Array.from({ length: Math.min(r.qty, 50) }, () => foundry.utils.deepClone(data));
   let n = 0;
-  for (const a of actors) { try { const made = await a.createEmbeddedDocuments("Item", batch.map(d => foundry.utils.deepClone(d))); for (const it of made) if (typeof it?.reloadTemplate === "function") await it.reloadTemplate().catch(() => {}); n++; } catch (err) { console.error(MOD, err); ui.notifications.error(`Impossible de donner à ${a.name}.`); } }
+  for (const a of actors) { try { const made = await a.createEmbeddedDocuments("Item", batch.map(d => foundry.utils.deepClone(d))); if (made.length !== batch.length) throw new Error("Remise incomplète."); for (const it of made) if (typeof it?.reloadTemplate === "function") await it.reloadTemplate().catch(() => {}); n++; } catch (err) { console.error(MOD, err); ui.notifications.error(`Impossible de donner à ${a.name}.`); } }
   const q = r.qty > 1 ? ` ×${r.qty}` : "";
   ui.notifications.info(`${live.n}${q} donné à ${n} personnage${n > 1 ? "s" : ""}.`);
   if (r.tell && n) ChatMessage.create({ speaker: { alias: db.meta?.name || "Le Catalogue" }, content: `<div class="bq-chat"><b>◆ ${esc(db.meta?.name || "Le Catalogue")} · Don</b><br><b>${esc(live.n)}</b>${q} (rang ${esc(live.rang)} · ${esc(live.rar)}) → ${actors.map(a => esc(a.name)).join(", ")}</div>`,
@@ -248,7 +275,7 @@ async function giveEntry(e, extra = {}) {
  * L'objet garde un lien (flags.<MOD>.link = { entry, src, sync }) : s'il est synchronisé, le modifier met l'article à jour.
  * « Copie exacte » : acheter ou donner l'article crée une copie de l'objet d'origine (toutes ses données). */
 const nrmC = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-const plain = h => { const d = document.createElement("div"); d.innerHTML = String(h || "").replace(/<\/(p|div|li|h\d)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n"); return (d.textContent || "").replace(/\n{3,}/g, "\n\n").trim(); };
+const plain = h => { const d = document.createElement("template"); d.innerHTML = publicHTML(h).replace(/<\/(p|div|li|h\d)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n"); return (d.content.textContent || "").replace(/\n{3,}/g, "\n\n").trim(); };
 const ROOT_T = { weapon: "weapon", armor: "armor", items: "item", bags: "item", skill: "skill", title: "title", companion: "companion", vehicle: "vehicle", property: "property" };
 const linkOf = item => item?.flags?.[MOD]?.link || null;
 /* où ranger l'objet : type, catégorie, sous-catégorie du Catalogue */
@@ -277,7 +304,8 @@ function entryFromItem(item, db, place, prev = {}) {
   const en = cfg ? nameIn(cfg.elements, s.element) : s.element; const elem = (db.elems || []).find(x => nrmC(x.name) === nrmC(en))?.name || (en && nrmC(en) !== "none" && nrmC(en) !== "aucun" ? en : prev.elem || "");
   /* 3.14 : un lieu de l'univers (« @clé|nom », Fiche 1.69) est rangé sous son nom */
   const on = (typeof s.origin === "string" && s.origin.startsWith("@") ? (globalThis.MANHWA?.places?.label?.(s.origin) || s.origin.split("|").pop()) : "") || (cfg ? nameIn(cfg.origins, s.origin) : s.origin);
-  const e = { ...prev, ...place, n: item.name, rang, rar, price: Number(s.value ?? s.price) || prev.price || 0, desc: plain(s.description) || prev.desc || "", src: item.uuid };
+  const e = { ...prev, ...place, n: item.name, rang, rar, price: Number(s.value ?? s.price ?? prev.price) || 0, desc: plain(s.description) || prev.desc || "", src: item.uuid };
+  if (isManhwa()) e.rpg = rpgOf(item);
   const lore = plain(s.lore); if (lore) e.lore = lore; else delete e.lore;
   const cond = plain(s.condition); if (cond) e.cond = cond; else if (!prev.cond) delete e.cond;
   if (elem) e.elem = elem; else delete e.elem; if (on) e.origin = on;
@@ -479,8 +507,9 @@ class TemplatesMenu extends FormApplication {
 }
 
 async function itemData(e, M0, db, icon) { let M = M0; db = db || getDB() || {};
+  if (e.direct) return linkedItemData(e);
   /* article lié à un objet Foundry (« copie exacte ») : on copie l'objet d'origine tel quel */
-  if (e.exact && e.src) { const src = await fromUuid(e.src).catch(() => null); if (src?.documentName === "Item") { const d = src.toObject(); for (const k of ["_id", "folder", "sort", "ownership", "_stats"]) delete d[k]; d.flags ||= {}; d.flags[MOD] = { ...(d.flags[MOD] || {}), id: e.id, t: e.t, cat: e.cat, sub: e.sub, rang: e.rang, rar: e.rar, price: e.price }; delete d.flags[MOD].link; return d; } }
+  if (e.exact && e.src) { const src = await fromUuid(e.src).catch(() => null); if (src?.documentName !== "Item") throw new Error("Objet lié introuvable."); else { const d = src.toObject(); for (const k of ["_id", "folder", "sort", "ownership", "_stats"]) delete d[k]; d.flags ||= {}; d.flags[MOD] = { ...(d.flags[MOD] || {}), id: e.id, t: e.t, cat: e.cat, sub: e.sub, rang: e.rang, rar: e.rar, price: e.price }; delete d.flags[MOD].link; return d; } }
   const desc = `<p>${esc(e.desc).replace(/\n/g, "<br>")}</p>${e.lore ? `<p><i>${esc(e.lore)}</i></p>` : ""}${e.evo ? `<p><b>Évolution :</b> ${esc(e.evo)}</p>` : ""}${e.cond && !(isManhwa() && e.t === "title") ? `<p><b>Condition :</b> ${esc(e.cond)}</p>` : ""}`;
   const ic = icon || e.icon || (db.cats || []).find(c => c.type === e.t && c.name === e.cat)?.subs?.find(s => s.name === e.sub)?.icon || (db.cats || []).find(c => c.type === e.t && c.name === e.cat)?.icon || (db.types || []).find(t => t.id === e.t)?.icon;
   const base = { name: e.n, img: e.img || picOf(e.id) || iconPath(ic), flags: { [MOD]: { id: e.id, t: e.t, cat: e.cat, sub: e.sub, rang: e.rang, rar: e.rar, price: e.price, elem: e.elem, origin: e.origin, ...(e.vp ? { vp: e.vp } : {}), ...(e.t === "vehicle" ? { desc: e.desc } : {}) } } };
@@ -575,8 +604,8 @@ Hooks.on("renderJournalDirectory", (dir, html) => sidebarBtn(dir, html, "journal
 /* 2.8.0 : DA système (boutons HUD, contours néon, animations des objets d'exception, bannières de rang, lignes lumineuses du fond) ; opacités de la fenêtre de détail et de la bannière ; menu « Niveau de boutique des joueurs » */
 
 /* ───────────────── Boutique 3.0 : branchement du cœur ───────────────── */
-Object.assign(SHOP_CORE, { giveEntry, getDB, getDBAsync, itemData, buyMapping, withLock, actorLock, gmDo, GM_HANDLERS, picOf, iconPath, patchItem, msParties, saveEntry, deleteEntry });
-initShopData(); initSignal();
+Object.assign(SHOP_CORE, { loadBase, placeOf, entryFromItem, giveEntry, getDB, getDBAsync, itemData, buyMapping, withLock, actorLock, gmDo, GM_HANDLERS, picOf, iconPath, patchItem, msParties, saveEntry, deleteEntry });
+initShopData(); initSignal(); registerSources();
 Hooks.once("init", () => { try { registerSignalTab(); } catch (e) { console.warn(MOD, e); } });
 
 /* 3.10 : sacs, sacoches, bourses, coffres et stockages du Catalogue → catégorie « Sacs » de Manhwa Sheet avec leurs places.

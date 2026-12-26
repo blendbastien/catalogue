@@ -1,6 +1,60 @@
-# The Last Horizon — Le Catalogue (Boutique du Système) — v2
+# Boutique du Système · Orbis Astra
 
-Le Catalogue livré avec **8 178 entrées** (compétences, titres, armes, armures, véhicules, compagnons, propriétés, objets), propulsé par le moteur **Boutique** : tout est éditable.
+**Essai 4.0.0 pour Foundry VTT 13 et Manhwa Sheet**
+Cette branche reprend les 602 fichiers du paquet officiel 3.15.0 comme point de départ. Le Catalogue de base compte 15 071 entrées. Les réglages du monde et les ajouts du MJ restent dans le monde Foundry.
+
+[Manifeste de l’essai](https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-rpg-4.0/module.json) · [Paquet de l’essai](https://raw.githubusercontent.com/blendbastien/catalogue/codex/boutique-rpg-4.0/distribution/last-horizon-catalogue.zip) · [Version officielle 3.15.0](https://github.com/blendbastien/catalogue/releases/tag/v3.15.0)
+
+## Tester sur Forge
+
+Le module garde l’identifiant `last-horizon-catalogue`. La version d’essai remplace la version stable sur une même installation et peut donc concerner plusieurs mondes. Préférer une installation de test et une copie du monde. Sauvegarder le monde avant tout essai. Coller le lien du manifeste dans l’installateur de modules. Activer le module dans le monde de test et ouvrir une session MJ puis une session joueur.
+
+Les joueurs ont besoin d’un MJ connecté pour les achats. Pour revenir à la version précédente, réinstaller le [manifeste 3.15.0](https://github.com/blendbastien/catalogue/releases/download/v3.15.0/module.json) et reprendre la sauvegarde du monde. La 3.15.0 ne sait pas lire les nouvelles offres liées.
+
+## Vendre un objet existant
+
+1. Créer un rayon ou en ouvrir un dans **Boutique**.
+2. Glisser un objet du monde ou d’un compendium d’objets dans ce rayon. Le bouton **Objet Foundry**, le menu **Mettre en vente** d’un objet et **Gestion → Stock → Foundry** donnent aussi accès à la vente directe.
+3. Dans **Offre**, régler le stock, la limite par personnage et les remises. Par défaut, le prix suit la valeur du modèle. Un prix local conserve la valeur du modèle intacte. Si la valeur est nulle, confirmer le prix de vente, y compris pour un don gratuit.
+4. Tester avec le personnage joueur. Vérifier le portefeuille, le stock et le nouvel exemplaire dans **Inventaire**. Ouvrir la fiche d’origine pour éditer l’objet si les permissions le permettent.
+
+### Où les données sont-elles conservées ?
+
+| Étape | Fonctionnement |
+|---|---|
+| Mise en rayon | L’offre contient l’UUID du document et un résumé destiné à l’affichage. La Boutique ne crée aucune entrée supplémentaire dans le Catalogue et ne marque pas le modèle. |
+| Modification | Le MJ actif actualise les offres au démarrage et après modification du document. **Actualiser les liens** relance la vérification manuellement. |
+| Vente | Avant de débiter, le MJ relit le modèle et vérifie le panier, les droits, le prix, les quantités et le stock. Une source introuvable bloque la vente. |
+| Inventaire | Le personnage reçoit un objet indépendant. L’équipement, la consommation et les modifications ultérieures ne changent ni le modèle ni les exemplaires déjà vendus. |
+| Retrait | Retirer une offre laisse le document d’origine et les exemplaires achetés en place. |
+
+La vente directe cible les documents Manhwa Sheet de type `item` du monde et des compendiums. Un objet déjà détenu par un personnage et une simple image de la bibliothèque de fichiers de Forge ne sont pas des modèles de vente.
+
+L’exemplaire reprend les champs de jeu pris en charge, les bonus, la formule et les textes publics. Il est livré déséquipé, avec les munitions rechargées si nécessaire. Les notes privées, les champs libres, les effets Foundry externes, les permissions et les données des autres modules ne sont pas repris. Les résumés marchands sont stockés dans les réglages partagés de la boutique. Réserver les informations confidentielles aux champs privés.
+
+**Ajouter au Catalogue** reste disponible pour les objets à réutiliser dans le Signal ou le Gacha. Les offres liées à un rayon ne sont pas automatiquement intégrées à ces tirages.
+
+## Lecture RPG
+
+Les cartes présentent l’illustration, le rang, la rareté et le prix. Les images personnalisées sont prioritaires. Une planche locale de 25 illustrations et les icônes de catégorie fournissent les visuels de secours. La fiche de lecture montre les données présentes, y compris les statistiques, passifs et formules. Les boutons d’équipement utilisent les commandes natives de Manhwa Sheet.
+
+Les vues cartes et liste, la recherche et les filtres sont accessibles dans la fenêtre. Quand elle rétrécit, le menu et la fiche s’ouvrent en panneaux. La touche Échap referme le panneau actif. Le panier est propre au personnage sélectionné.
+
+## Vérifications techniques
+
+Le répertoire `tests` de la branche contient un environnement de simulation des services Foundry. Il exécute les scripts du module dans Chromium avec le vrai Catalogue et des personnages fictifs. L’archive d’installation exclut ces tests. Depuis la racine du dépôt, avec Python 3.10+ et Playwright pour Python installé, exécuter les commandes suivantes.
+
+```sh
+python -m playwright install chromium
+python tests/test-sources.py
+python tests/test-ui.py
+```
+
+Pour une installation locale de Chromium, indiquer son chemin dans `CHROMIUM_PATH`. Le test en conditions réelles sur Forge reste à effectuer, en particulier le premier achat depuis un second navigateur et les permissions des compendiums.
+
+## Historique antérieur à la refonte
+
+Les notes suivantes décrivent les anciennes versions. Les instructions d’installation et les capacités de la 4.0.0 figurent ci-dessus.
 
 **3.12.1** — Le tri par monde et par époque arrive dans la **fenêtre Boutique** (onglet Catalogue), celle qu'on utilise vraiment : filtres « Tous les mondes » / « Toutes époques » (avec « sans monde » / « sans époque »), nouveau choix **« Classer · Rang / Monde / Époque »** (les objets sont regroupés par monde d'origine ou par époque, dans l'ordre du temps, au lieu de l'être par rang ; choix mémorisé), et « Tri · Monde » / « Tri · Époque » à l'intérieur de chaque groupe. L'époque s'affiche sur chaque carte à côté du monde. Onglet Boutique : filtres Monde et Époque et tris Monde / Époque dans le panneau des filtres. Les cosmétiques sont « Intemporel ». Barre du catalogue compacte (tient sur une ligne).
 
