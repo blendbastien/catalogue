@@ -7,21 +7,22 @@ def player(page):
     find = page.locator
     evaluate = page.evaluate
 
-    def card(key):
+    def card(key, department="weapon"):
         ray=key.rstrip("0123456789")
         if ray!=evaluate("app.aisle"):
-            find("[data-a=menu]").first.click()
-            find(f'[data-a=aisle][data-v="{ray}"]').click()
-        find(f'.or-item[data-ref="o:{key}"]').click()
+            find(".mk-top [data-a=menu]").click()
+            find(f'.mk-pop [data-a=aisle][data-v="{ray}"]').click()
+        find(f'[data-a=department][data-v="{department}"]').click()
+        find(f'.mk-tile[data-ref="o:{key}"]').click()
 
     def act(key):
         find(f'.or-detail [data-a="{key}"]').click()
 
     def tab(key):
-        target = find(f'.or-top [data-a="tab"][data-v="{key}"]')
-        if not target.count():
-            find(".or-top [data-a=menu]").click()
-            target = find(f'.or-nav [data-a="tab"][data-v="{key}"]')
+        target = find(f':is(.mk-top,.or-top) [data-a="tab"][data-v="{key}"]')
+        if not target.is_visible():
+            find(".mk-top [data-a=menu]").click()
+            target = find(f'.mk-pop [data-a="tab"][data-v="{key}"]')
         target.click()
 
     def state():
@@ -44,11 +45,18 @@ def player(page):
 
     assert find("[data-a=admin],[data-a=source],[data-a=give]").count() == 0
     assert evaluate("() => !G.AdminApp.open('stock')")
-    assert find(".mk-tile").count() == 8
+    assert find(".mk-tile").count() == 2
+    assert evaluate("[app.aisle,app.dept]") == ["arcane","weapon"]
+    # Les types propres aux boutiques du MJ restent accessibles.
+    card("arcane3","skill")
+    card("road5","vehicle")
+    card("stellar6","property")
+    card("stellar7","title")
     find("input[data-k=q]").fill("epee de flammes")
     page.wait_for_function("() => app.q === 'epee de flammes'")
     page.wait_for_function("() => document.querySelectorAll('.mk-tile').length === 1")
-    find("[data-a=reset]").click()
+    assert evaluate("app.selectRow.e.id") == "WP-0057"
+    find(".mk-tools [data-a=reset]").click()
     card("arcane0")
     act("inspect")
     assert find(".or-detail .or-description").is_visible()
@@ -79,12 +87,12 @@ def player(page):
     assert state() == [186400 - 97580, 2, [1, 3, 3, 3], 0], state()
     undo()
 
-    card("road0")
+    card("road0","care")
     act("plus")
     act("basket")
     card("arsenal0")
     act("basket")
-    find(".or-top [data-a=cart]").click()
+    find(".mk-top [data-a=cart]").click()
     assert find(".or-detail [data-line]").count() == 2
     assert state()[:-1] == initial[:-1]
     act("pay")
@@ -92,28 +100,25 @@ def player(page):
     assert state() == [186400 - 12000, 3, [3, 2, 1, 3], 0], state()
     undo()
 
-    tab("cat")
-    page.wait_for_selector(".sy-reserve")
-    assert find(".or-item").count() == 0
-    find(".or-tools [data-a=filters]").click()
-    find("[data-k=cGroup]").select_option("epoch")
-    page.wait_for_function("() => app.cGroup === 'epoch'")
-    find(".or-tools [data-a=filters]").click()
-    find('input[data-k=cq]').fill("epee de flammes")
-    page.wait_for_function("() => app.cq === 'epee de flammes'")
-    find('.or-item[data-ref="c:WP-0057"]').click()
-    assert find(".or-detail [data-a=buy]").count() == 0
-    evaluate("async () => { values.catalogPublic = false; await app.render(); }")
-    assert find(".or-top [data-v=cat]").count() == 0
+    # Un ancien favori doit ouvrir la boutique, même depuis l’inventaire.
+    tab("pack")
+    page.wait_for_selector(".is-pack")
+    assert find('[data-v=cat]').count() == 0
+    evaluate("() => { values.catalogPublic = true; api.open({tab:'cat'}); }")
+    page.wait_for_selector(".mk-grid")
     assert evaluate("() => app.tab === 'shop'")
+    find(".mk-top [data-a=menu]").click()
+    assert find('[data-v=cat],[data-a=compose],[data-k=cq],.sy-reserve').count() == 0
+    assert "Catalogue" not in find(".mk-pop").inner_text()
+    find(".mk-pop [data-a=dismiss]").click()
     evaluate("async () => { values.playersCanBuy = false; await app.render(); }")
     card("arcane0")
     assert find("[data-a=cart],[data-a=buy],[data-a=basket]").count() == 0
 
 
 def manager(page):
-    # Le glisser-déposer Foundry doit ouvrir la bonne fiche, sans créer de
-    # nouvelle entrée dans la base du catalogue.
+    # Le glisser-déposer doit sélectionner le bon type et ouvrir la fiche
+    # d’origine, sans dupliquer l’objet dans la base interne.
     before = page.evaluate("() => [db.items.length, api.dbKey()]")
     for uuid in ("Item.custom0", "Compendium.world.reliques.Item.relic0"):
         page.locator(".or-block[data-b=arcane]").evaluate("""(el, uuid) => {
@@ -121,7 +126,8 @@ def manager(page):
           dataTransfer.setData("text/plain", JSON.stringify({type: "Item", uuid}));
           el.dispatchEvent(new DragEvent("drop", {bubbles:true, dataTransfer}));
         }""", uuid)
-        page.wait_for_function("u => app.selectRow.e.src === u", arg=uuid)
+        page.wait_for_function("u => app.selectRow?.e?.src === u", arg=uuid)
+        assert page.evaluate("app.dept") == ("armor" if uuid.startswith("Compendium") else "weapon")
         if uuid.startswith("Compendium"):
             page.locator(".or-detail [data-a=inspect]").click()
             page.locator(".or-detail [data-a=editObject]").click()

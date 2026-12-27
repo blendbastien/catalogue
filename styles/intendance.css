@@ -139,7 +139,7 @@
 #lh-shop-admin .bqm-summary b { margin-right: 2px; color: var(--bm-ink); }
 #lh-shop-admin .bqm-summary button { margin-left: auto; }
 #lh-shop-admin .bqm-filter {
-  display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px;
+  display: grid; grid-template-columns: 1.35fr 1fr 1fr 1fr; gap: 8px;
   position: sticky; top: -22px; background: #141a26; padding: 8px 0; margin-bottom: 9px; z-index: 1;
 }
 #lh-shop-admin .bqm-filter > * { min-width: 0; width: 100%; }
@@ -157,6 +157,14 @@
 #lh-shop-admin .bqm-bname { display: grid; gap: 3px; flex: 1 1 190px; }
 #lh-shop-admin .bqm-bname b { font: 400 18px/1.2 Georgia,serif; color: #f2d5a5; }
 #lh-shop-admin .bqm-buttons { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+#lh-shop-admin .bqm-shelf .bqm-kind {
+  display:flex; align-items:center; gap:10px; margin:0; padding:8px 14px;
+  color:#9bdfff; background:#0f1b2b; border:0;
+  font:700 11px/1.35 var(--bm-ui); text-transform:uppercase; letter-spacing:.12em;
+}
+#lh-shop-admin .bqm-kind::after {
+  content:""; flex:1; height:1px; background:linear-gradient(90deg,#4885b8,transparent);
+}
 #lh-shop-admin .bqm-line {
   display: grid; grid-template-columns: 40px minmax(0,1fr) minmax(0,122px) 89px auto;
   align-items: center; gap: 12px; padding: 9px 14px; scroll-margin-top: 55px;
@@ -296,7 +304,7 @@
 @container bqm-window (max-width: 655px) {
   #lh-shop-admin .bqm-title { margin-bottom: 13px; gap: 8px; }
   #lh-shop-admin .bqm-filter { grid-template-columns: repeat(2,minmax(0,1fr)); position: static; }
-  #lh-shop-admin .bqm-filter label { grid-column: 1 / -1; }
+  #lh-shop-admin .bqm-filter :is(label,[data-a="stockStatus"]) { grid-column: 1 / -1; }
   #lh-shop-admin .bqm-shelf > header { padding: 10px; }
   #lh-shop-admin .bqm-line { grid-template-columns: 40px minmax(0,1fr) auto; gap: 6px 10px; padding: 10px; }
   #lh-shop-admin .bqm-price { max-width: 94px; }

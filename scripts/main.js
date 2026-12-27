@@ -1,4 +1,4 @@
-/* The Last Horizon — Le Catalogue (Boutique du Système) — Foundry VTT v12/v13 — moteur Boutique + contenu livré */
+/* The Last Horizon — Boutique du Système — Foundry VTT v12/v13 — moteur Boutique + contenu livré */
 const MOD = "last-horizon-catalogue";
 const BASE_URL = `modules/${MOD}/data/catalogue.json`;
 const { ApplicationV2 } = foundry.applications.api;
@@ -24,11 +24,11 @@ class MappingConfig extends FormApplication {
 Hooks.once("init", () => {
   game.settings.register(MOD, "delta", { scope: "world", config: false, type: String, default: "", onChange: dbDirty });
   game.settings.register(MOD, "bagFix", { scope: "world", config: false, type: Number, default: 0 });
-  game.settings.register(MOD, "autoTemplates", { name: "Créer automatiquement les templates CSB du Catalogue", hint: "À l'ouverture du monde par le MJ, les 12 templates d'objets « Catalogue — … » manquants sont créés. Ignoré si le module Fiche Manhwa est actif (ses templates sont utilisés).", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(MOD, "autoTemplates", { name: "Créer automatiquement les templates CSB de la Boutique", hint: "À l'ouverture du monde par le MJ, les templates d'objets manquants de la Boutique sont créés. Ignoré si le module Fiche Manhwa est actif (ses templates sont utilisés).", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "picPath", { name: "Pack d'icônes illustrées", hint: "Dossier (bibliothèque de fichiers / Assets Library) qui contient icons.json et les icônes des objets. Vide = icônes vectorielles par catégorie.", scope: "world", config: true, type: String, default: "", filePicker: "folder", onChange: () => loadPics() });
   game.settings.register(MOD, "season", { scope: "world", config: false, type: String, default: "" });
   game.settings.register(MOD, "playersCanOpen", { name: "Les joueurs peuvent ouvrir la Boutique", scope: "world", config: true, type: Boolean, default: true });
-  game.settings.register(MOD, "sidebarButtons", { name: "Boutons dans la barre latérale", hint: "Affiche un bouton d'ouverture du Catalogue en haut de l'onglet Objets et/ou Journal. Désactivé par défaut (le bouton des contrôles de scène reste toujours là).", scope: "world", config: true, type: String, choices: { none: "Masqués (défaut)", journal: "Onglet Journal", items: "Onglet Objets", both: "Journal et Objets" }, default: "none", onChange: () => { ui.journal?.render(); ui.items?.render(); } });
+  game.settings.register(MOD, "sidebarButtons", { name: "Boutons dans la barre latérale", hint: "Ajoute un accès à la Boutique dans les onglets Objets ou Journal. Le bouton des contrôles de pions reste disponible.", scope: "world", config: true, type: String, choices: { none: "Masqués (défaut)", journal: "Onglet Journal", items: "Onglet Objets", both: "Journal et Objets" }, default: "none", onChange: () => { ui.journal?.render(); ui.items?.render(); } });
   game.settings.register(MOD, "playersCanBuy", { name: "Les joueurs peuvent acheter", hint: "Sinon seul le MJ peut créer les objets.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "chatOnBuy", { name: "Message dans le chat à chaque achat", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "stockDecrement", { name: "Décrémenter le stock à l'achat", hint: "Un article dont le stock est géré perd un exemplaire à chaque achat.", scope: "world", config: true, type: Boolean, default: true });
@@ -40,6 +40,17 @@ Hooks.once("init", () => {
     restockAll: () => import("./shop-data.js").then(m => m.editShop(s => { for (const b of s.blocks) for (const it of b.items || []) if (it.max) { it.stock = Number(it.max); it.restock = false; } })),
     promoTick: (n = 1) => import("./shop-data.js").then(m => m.editShop(s => { for (const b of s.blocks) if (b.promo?.on && Number(b.promo.days)) { b.promo.days = Math.max(0, Number(b.promo.days) - n); if (!b.promo.days && !Number(b.promo.hours)) b.promo.on = false; } })), admin: tab => import("./shop-gm.js").then(m => m.AdminApp.open(tab))};
   registerShopSettings();
+  game.keybindings.register(MOD, "openShop", {
+    name: "Ouvrir la boutique",
+    editable: [{ key: "KeyB", modifiers: [foundry.helpers?.interaction?.KeyboardManager?.MODIFIER_KEYS?.SHIFT ?? "Shift"] }],
+    restricted: false,
+    onDown: context => {
+      const field = document.activeElement;
+      if (game.ready === false || context?.repeat || !canOpen() || field?.isContentEditable || field?.matches("input, textarea, select")) return false;
+      showShop();
+      return true;
+    }
+  });
 });
 
 /* ───────────────── Base de données (réglage du monde) ───────────────── */
@@ -82,7 +93,7 @@ let loadingBase;
 async function loadBase() {
   if (_base) return _base;
   if (!loadingBase) loadingBase = fetch(BASE_URL).then(response => {
-    if (!response.ok) throw new Error("Catalogue indisponible (" + response.status + ")");
+    if (!response.ok) throw new Error("Données de la boutique indisponibles (" + response.status + ")");
     return response.json();
   }).then(data => _base = extendCatalogue(data)).finally(() => { loadingBase = null; });
   return loadingBase;
@@ -122,14 +133,30 @@ function getDelta() { try { const s = game.settings.get(MOD, "delta"); return s 
 /* Lecture interne. Les articles de base sont partagés tant qu’ils ne
  * changent pas. Les ajouts et corrections remplacent une ligne dans une
  * nouvelle liste sans jamais écrire dans la base fournie. */
-function snapshot() {
+function snapshot(customIds) {
   if (!_base) return null;
   const { items, ...metadata } = _base;
   const d = { ...foundry.utils.deepClone(metadata), items: items.slice() };
   const delta = getDelta();
   if (delta?.cfg) for (const k in delta.cfg) if (CFG_KEYS.includes(k)) d[k] = delta.cfg[k];
   injectCosmetics(d);
-  if (delta) { const del = new Set(delta.del || []); if (del.size) d.items = d.items.filter(e => !del.has(e.id)); if (delta.items) { const idx = new Map(d.items.map((e, i) => [e.id, i])); for (const id in delta.items) { const e = delta.items[id]; if (idx.has(id)) { const b = d.items[idx.get(id)]; const m = (b.bag && !e.bag) ? { ...e, bag: b.bag, msCat: e.msCat || b.msCat, desc: /Places?\n/.test(e.desc || "") ? e.desc : b.desc } : e; /* 3.12 : un objet modifié dans ce monde avant que la base ne lui donne une époque la reçoit aussi */ d.items[idx.get(id)] = (!m.epoch && b.epoch) ? { ...m, epoch: b.epoch } : m; } else d.items.push(e); } } }
+  const del = new Set(delta?.del || []);
+  if (del.size) d.items = d.items.filter(e => !del.has(e.id));
+  if (delta?.items) {
+    const idx = new Map(d.items.map((e, i) => [e.id, i]));
+    for (const [id, e] of Object.entries(delta.items)) {
+      if (!idx.has(id)) {
+        // Seuls les nouveaux modèles du MJ sont proposés en plus des assortiments.
+        d.items.push(e);
+        if (!del.has(id)) customIds?.push(id);
+        continue;
+      }
+      const i = idx.get(id), b = d.items[i];
+      const m = (b.bag && !e.bag) ? { ...e, bag: b.bag, msCat: e.msCat || b.msCat, desc: /Places?\n/.test(e.desc || "") ? e.desc : b.desc } : e;
+      // Récupérer l’époque absente sur les anciennes modifications du monde.
+      d.items[i] = (!m.epoch && b.epoch) ? { ...m, epoch: b.epoch } : m;
+    }
+  }
   /* 2.12 : la catégorie de titres « Obtention » s'appelle « Succès » (y compris dans les modifications enregistrées du monde) */
   if (!(d.cats || []).some(c => c.type === "title" && c.name === "Succès")) for (const c of d.cats || []) if (c.type === "title" && c.name === "Obtention") c.name = "Succès";
   for (let i = 0; i < d.items.length; i++) {
@@ -161,7 +188,7 @@ const LOCKS = globalThis.__manhwaLocks ||= new Map();
 function withLock(key, fn) { const prev = LOCKS.get(key) || Promise.resolve(); const run = prev.then(fn); const tail = run.catch(() => {}); LOCKS.set(key, tail); tail.then(() => { if (LOCKS.get(key) === tail) LOCKS.delete(key); }); return run; }
 const actorLock = (actor, fn) => withLock(`actor:${actor?.uuid || actor}`, fn);
 const DELTA_LOCK = `set:${MOD}.delta`;
-async function setDB(delta) { if (!game.user.isGM) return ui.notifications.warn("Seul le MJ peut modifier le Catalogue."); await withLock(DELTA_LOCK, () => game.settings.set(MOD, "delta", JSON.stringify(delta))); }
+async function setDB(delta) { if (!game.user.isGM) return ui.notifications.warn("Seul le MJ peut modifier ces articles."); await withLock(DELTA_LOCK, () => game.settings.set(MOD, "delta", JSON.stringify(delta))); }
 /* met à jour un article dans le delta (stock…) : lecture et écriture sous le même verrou ; fn(article) rend false pour ne rien écrire */
 async function patchItem(id, fn) {
   return withLock(DELTA_LOCK, async () => {
@@ -183,7 +210,21 @@ const rankIndex = (db, r) => Math.max(0, (db?.ranks || []).findIndex(x => x.id =
 const iconPath = k => k && /^[a-z0-9_]+$/.test(k) ? `modules/${MOD}/icons/${k}.svg` : `modules/${MOD}/icons/box.svg`;
 
 /* ───────────────── Fenêtre : Boutique 3.0 (shop-app.js) ───────────────── */
-function openBoutique(opts = {}) { if (!game.user.isGM && !game.settings.get(MOD, "playersCanOpen")) { ui.notifications.warn("La Boutique est fermée."); return null; } return ShopApp.open(opts); }
+const canOpen = () => game.user.isGM || game.settings.get(MOD, "playersCanOpen");
+function openBoutique(opts = {}) {
+  if (!canOpen()) { ui.notifications.warn("La Boutique est fermée."); return null; }
+  return ShopApp.open(opts);
+}
+function showShop() {
+  const app = openBoutique({ tab: "shop" });
+  if (!app?.rendered) return;
+  if (app.minimized) app.maximize?.();
+  app.bringToFront?.();
+}
+function shopName(db) {
+  const name = db.meta?.name?.trim();
+  return name && !/^(?:le )?catalogue$/i.test(name) ? name : "Boutique";
+}
 const pushState = () => {};   /* ancienne fenêtre (iframe) supprimée en 3.0 */
 
 /* ───────────────── Achat ───────────────── */
@@ -209,7 +250,7 @@ async function buyEntry(e, extra = {}) {
     ${live.stock != null && live.stock !== "" ? `<div class="bq-bw-row"><span>STOCK</span><b>${live.stock}</b></div>` : ""}
     ${M.deduct && price ? `<div class="bq-bw-row"><span>PORTEFEUILLE</span><b class="${Number.isFinite(cur0) && cur0 < price ? "bad" : ""}">${Number.isFinite(cur0) ? fmtG(cur0, cur) + " → " + fmtG(cur0 - price, cur) : "—"}</b></div>` : ""}
     <div class="bq-bw-foot">Le Système ne pratique aucun remboursement.</div></div>`;
-  const ok = await new Promise(res => new Dialog({ title: db.meta?.name || "Boutique", content, buttons: { yes: { icon: '<i class="fa-solid fa-gem"></i>', label: "Acheter", callback: () => res(true) }, no: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Annuler", callback: () => res(false) } }, default: "yes", close: () => res(false) }, { classes: ["dialog", "bq-dialog"], width: 460 }).render(true));
+  const ok = await new Promise(res => new Dialog({ title: shopName(db), content, buttons: { yes: { icon: '<i class="fa-solid fa-gem"></i>', label: "Acheter", callback: () => res(true) }, no: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Annuler", callback: () => res(false) } }, default: "yes", close: () => res(false) }, { classes: ["dialog", "bq-dialog"], width: 460 }).render(true));
   if (!ok) return null;
   /* l'achat lui-même (stock, paiement, objet) est exécuté par le MJ actif, une opération à la fois : deux joueurs sur le dernier exemplaire,
    * un double clic, un paiement sans objet… ne peuvent plus arriver (2.14.0) */
@@ -270,7 +311,7 @@ GM_HANDLERS.buy = async ({ id, actor: uuid, icon, typeName: tn, expected }, user
     try {
       const data = prepared || await itemData(live, M, db, icon); if (!data) throw new Error("gabarit d'objet introuvable");
       const [item] = await actor.createEmbeddedDocuments("Item", [data]); if (!item) throw new Error("Remise annulée."); try { if (typeof item?.reloadTemplate === "function") await item.reloadTemplate(); } catch (e) { console.warn(MOD, e); }
-      if (game.settings.get(MOD, "chatOnBuy")) Promise.resolve().then(() => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: `<div class="bq-chat"><b>◆ ${esc(db.meta?.name || "Boutique")}</b><br>${esc(actor.name)} acquiert <b>${esc(live.n)}</b> (rang ${esc(live.rang)} · ${esc(live.rar)}) pour ${fmtG(price, cur)}.</div>` })).catch(err => console.warn(MOD, err));
+      if (game.settings.get(MOD, "chatOnBuy")) Promise.resolve().then(() => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: `<div class="bq-chat"><b>◆ ${esc(shopName(db))}</b><br>${esc(actor.name)} acquiert <b>${esc(live.n)}</b> (rang ${esc(live.rang)} · ${esc(live.rar)}) pour ${fmtG(price, cur)}.</div>` })).catch(err => console.warn(MOD, err));
       if (stockOn) pushState(true);
       return { ok: true, name: item?.name || live.n, stockLeft, msg: `${live.n} ajouté à ${actor.name}.` };
     } catch (err) { console.error(MOD, "achat interrompu, paiement rendu", err); try { await refund?.(); await unstock(); } catch (e2) { console.error(MOD, e2); } return { ok: false, msg: `Achat interrompu (${err.message}) : paiement rendu.` }; }
@@ -302,7 +343,7 @@ async function giveEntry(e, extra = {}) {
   if (!actors.length) return ui.notifications.warn("Personne n'a été choisi.");
   if (live.cosm) { let n = 0; for (const a of actors) { try { if (await cosApi()?.unlock(a, live.cosm, true)) n++; } catch (err) { console.error(MOD, err); } }
     ui.notifications.info(`${live.n} débloqué pour ${n} personnage${n > 1 ? "s" : ""}.`);
-    if (r.tell && n) ChatMessage.create({ speaker: { alias: db.meta?.name || "Le Catalogue" }, content: `<div class="bq-chat"><b>◆ ${esc(db.meta?.name || "Le Catalogue")} · Don</b><br>Cosmétique <b>${esc(live.n)}</b> débloqué → ${actors.map(a => esc(a.name)).join(", ")}</div>`, whisper: game.users.filter(u => u.isGM || actors.some(a => a.testUserPermission(u, "OWNER"))).map(u => u.id) });
+    if (r.tell && n) ChatMessage.create({ speaker: { alias: shopName(db) }, content: `<div class="bq-chat"><b>◆ ${esc(shopName(db))} · Don</b><br>Cosmétique <b>${esc(live.n)}</b> débloqué → ${actors.map(a => esc(a.name)).join(", ")}</div>`, whisper: game.users.filter(u => u.isGM || actors.some(a => a.testUserPermission(u, "OWNER"))).map(u => u.id) });
     return; }
   const M = foundry.utils.mergeObject(foundry.utils.deepClone(MAP_DEFAULT), game.settings.get(MOD, "mapping"));
   let data;
@@ -316,11 +357,11 @@ async function giveEntry(e, extra = {}) {
   for (const a of actors) { try { const made = await a.createEmbeddedDocuments("Item", batch.map(d => foundry.utils.deepClone(d))); if (made.length !== batch.length) throw new Error("Remise incomplète."); for (const it of made) if (typeof it?.reloadTemplate === "function") await it.reloadTemplate().catch(() => {}); n++; } catch (err) { console.error(MOD, err); ui.notifications.error(`Impossible de donner à ${a.name}.`); } }
   const q = r.qty > 1 ? ` ×${r.qty}` : "";
   ui.notifications.info(`${live.n}${q} donné à ${n} personnage${n > 1 ? "s" : ""}.`);
-  if (r.tell && n) ChatMessage.create({ speaker: { alias: db.meta?.name || "Le Catalogue" }, content: `<div class="bq-chat"><b>◆ ${esc(db.meta?.name || "Le Catalogue")} · Don</b><br><b>${esc(live.n)}</b>${q} (rang ${esc(live.rang)} · ${esc(live.rar)}) → ${actors.map(a => esc(a.name)).join(", ")}</div>`,
+  if (r.tell && n) ChatMessage.create({ speaker: { alias: shopName(db) }, content: `<div class="bq-chat"><b>◆ ${esc(shopName(db))} · Don</b><br><b>${esc(live.n)}</b>${q} (rang ${esc(live.rang)} · ${esc(live.rar)}) → ${actors.map(a => esc(a.name)).join(", ")}</div>`,
     whisper: game.users.filter(u => u.isGM || actors.some(a => a.testUserPermission(u, "OWNER"))).map(u => u.id) });
 }
-/* ───────────────── Passerelle objets Foundry → Catalogue ─────────────────
- * Bouton sur la fiche d'objet, clic droit dans la barre des Objets, ou glisser l'objet dans la fenêtre du Catalogue.
+/* ───────────────── Passerelle objets Foundry → modèles du MJ ─────────────────
+ * Le point d’entrée historique addToCatalogue reste disponible aux modules tiers.
  * L'objet garde un lien (flags.<MOD>.link = { entry, src, sync }) : s'il est synchronisé, le modifier met l'article à jour.
  * « Copie exacte » : acheter ou donner l'article crée une copie de l'objet d'origine (toutes ses données). */
 const nrmC = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -370,7 +411,7 @@ function ensureCat(delta, db, t, cat, sub) {
   if (ch) { delta.cfg ||= {}; delta.cfg.cats = cats; }
 }
 async function saveEntry(e, db) {
-  if (!game.user.isGM) return ui.notifications.warn("Seul le MJ peut modifier le Catalogue.");
+  if (!game.user.isGM) return ui.notifications.warn("Seul le MJ peut modifier ces articles.");
   await withLock(DELTA_LOCK, async () => {   /* identifiant attribué et delta relu au moment de l'écriture : deux MJ qui ajoutent en même temps n'ont plus le même numéro */
     const fresh = _base ? readDB() : db; if (!e.id) e.id = newEntryId(fresh, e.t); const cur = fresh.items?.find(x => x.id === e.id); if (cur && cur.stock != null && e.stock != null && e._keepStock) e.stock = cur.stock;
     const delta = getDelta() || { v: 2, cfg: {}, items: {}, del: [] }; delta.items ||= {}; delta.del = (delta.del || []).filter(x => x !== e.id);
@@ -379,12 +420,12 @@ async function saveEntry(e, db) {
 }
 /* 3.2 : retirer un article du catalogue (MJ) — il reste dans la base livrée mais est masqué par le delta ; réversible en le recréant */
 async function deleteEntry(id) {
-  if (!game.user.isGM) return ui.notifications.warn("Seul le MJ peut modifier le Catalogue.");
+  if (!game.user.isGM) return ui.notifications.warn("Seul le MJ peut modifier ces articles.");
   await withLock(DELTA_LOCK, async () => { const delta = getDelta() || { v: 2, cfg: {}, items: {}, del: [] }; delta.items ||= {}; delete delta.items[id]; delta.del = [...new Set([...(delta.del || []), id])]; await game.settings.set(MOD, "delta", JSON.stringify(delta)); });
 }
 const newEntryId = (db, t) => { const T = (db.types || []).find(x => x.id === t); const p = T?.prefix || String(t || "IT").slice(0, 2).toUpperCase(); const ids = new Set((db.items || []).map(e => e.id)); let n = 1;
   for (const id of ids) if (id?.startsWith(p + "-")) { const k = parseInt(id.slice(p.length + 1), 10); if (k >= n) n = k + 1; } let id = `${p}-${String(n).padStart(4, "0")}`; while (ids.has(id)) id = `${p}-${String(++n).padStart(4, "0")}`; return id; };
-/** fenêtre « Ajouter au Catalogue » (ou « Mettre à jour » si l'objet est déjà lié) */
+/** fenêtre de création de modèle (ou « Mettre à jour » si l'objet est déjà lié) */
 export async function addToCatalogue(item) {
   if (!game.user.isGM) return ui.notifications.warn("Réservé au MJ.");
   if (!item || item.documentName !== "Item") return;
@@ -393,7 +434,7 @@ export async function addToCatalogue(item) {
   const opt = (list, v, key = "name") => list.map(x => `<option value="${esc(x[key])}"${x[key] === v ? " selected" : ""}>${esc(x.label || x.name || x[key])}</option>`).join("");
   const catsOf = t => (db.cats || []).filter(c => c.type === t);
   const content = `<div class="bq-addwin">
-    <div class="bq-gv-head">${e0.img ? `<img src="${esc(e0.img)}">` : `<i class="fa-solid fa-box bq-gv-ic"></i>`}<div><small>[ FENÊTRE SYSTÈME // ${prev ? "MISE À JOUR" : "NOUVEL ARTICLE"} ]</small><b>${esc(item.name)}</b><span>${prev ? `Article ${esc(prev.id)}` : "Sera ajouté au Catalogue"}</span></div></div>
+    <div class="bq-gv-head">${e0.img ? `<img src="${esc(e0.img)}">` : `<i class="fa-solid fa-box bq-gv-ic"></i>`}<div><small>[ FENÊTRE SYSTÈME // ${prev ? "MISE À JOUR" : "NOUVEL ARTICLE"} ]</small><b>${esc(item.name)}</b><span>${prev ? `Article ${esc(prev.id)}` : "Nouveau modèle"}</span></div></div>
     <div class="bq-add-grid">
       <label>Type<select name="t">${opt(db.types || [], e0.t, "id")}</select></label>
       <label>Catégorie<input name="cat" list="bqAddCats" value="${esc(e0.cat)}"></label>
@@ -405,10 +446,10 @@ export async function addToCatalogue(item) {
       <label>Stock<input type="number" name="stock" min="0" placeholder="illimité" value="${e0.stock ?? ""}"></label>
     </div>
     <datalist id="bqAddCats">${catsOf(e0.t).map(c => `<option value="${esc(c.name)}">`).join("")}</datalist><datalist id="bqAddSubs"></datalist>
-    <label class="bq-add-ck"><input type="checkbox" name="sync"${!ln || ln.sync ? " checked" : ""}><span><b>Synchroniser</b> : quand tu modifies cet objet, l'article du Catalogue suit (nom, image, rang, rareté, prix, textes).</span></label>
+    <label class="bq-add-ck"><input type="checkbox" name="sync"${!ln || ln.sync ? " checked" : ""}><span><b>Synchroniser</b> : quand tu modifies cet objet, le modèle suit (nom, image, rang, rareté, prix, textes).</span></label>
     <label class="bq-add-ck"><input type="checkbox" name="exact"${prev ? (prev.exact ? " checked" : "") : " checked"}><span><b>Copie exacte</b> : acheter ou donner l'article crée une copie de cet objet (bonus, formule, réglages compris).</span></label>
     ${item.parent ? `<p class="bq-gv-hint">Objet de ${esc(item.parent.name)}. Pour un article durable, mieux vaut d'abord le glisser dans la barre des Objets.</p>` : ""}</div>`;
-  const r = await foundry.applications.api.DialogV2.prompt({ window: { title: prev ? "Mettre à jour dans le Catalogue" : "Ajouter au Catalogue", icon: "fa-solid fa-store" }, classes: ["bq-givedlg", "bq-adddlg"], position: { width: 560 }, rejectClose: false, content,
+  const r = await foundry.applications.api.DialogV2.prompt({ window: { title: prev ? "Mettre à jour le modèle" : "Créer un modèle", icon: "fa-solid fa-store" }, classes: ["bq-givedlg", "bq-adddlg"], position: { width: 560 }, rejectClose: false, content,
     ok: { label: prev ? "Mettre à jour" : "Ajouter", icon: "fa-solid fa-check", callback: (ev, btn) => { const f = btn.form.elements; return { t: f.t.value, cat: f.cat.value.trim() || "Divers", sub: f.sub.value.trim(), rang: f.rang.value, rar: f.rar.value, price: Math.max(0, Number(f.price.value) || 0), req: Math.max(1, Number(f.req.value) || 1), stock: f.stock.value === "" ? null : Math.max(0, Number(f.stock.value) || 0), sync: f.sync.checked, exact: f.exact.checked }; } },
     render: (ev, dlg) => { const el = dlg.element ?? dlg; const f = el.querySelector("form") || el; const T = el.querySelector('[name="t"]'), C = el.querySelector('[name="cat"]');
       const subs = () => { el.querySelector("#bqAddSubs").innerHTML = (catsOf(T.value).find(c => c.name === C.value)?.subs || []).map(s => `<option value="${esc(s.name)}">`).join(""); };
@@ -419,17 +460,8 @@ export async function addToCatalogue(item) {
   e.id = prev?.id || "";   /* nouvel article : numéro attribué dans saveEntry, sous verrou */
   await saveEntry(e, db);
   await item.setFlag(MOD, "link", { entry: e.id, src: item.uuid, sync: r.sync });
-  ui.notifications.info(`${item.name} ${prev ? "mis à jour dans" : "ajouté au"} Catalogue (${e.id} · ${typeName(db, e.t)} › ${e.cat}${e.sub ? " › " + e.sub : ""}).`);
+  ui.notifications.info(`Modèle « ${item.name} » ${prev ? "mis à jour" : "créé"} (${e.id} · ${typeName(db, e.t)} › ${e.cat}${e.sub ? " › " + e.sub : ""}).`);
   return e;
-}
-/* objet glissé dans la fenêtre du Catalogue */
-async function dropToCatalogue(data) {
-  let d = data; try { if (typeof d === "string") d = JSON.parse(d); } catch (e) { return; }
-  if (d?.type !== "Item") return ui.notifications.warn("Glisse un objet (barre des Objets, fiche de personnage, compendium).");
-  let item = await fromUuid(d.uuid).catch(() => null); if (!item) return ui.notifications.warn("Objet introuvable.");
-  if (item.pack) { const keep = await foundry.applications.api.DialogV2.confirm({ window: { title: "Objet de compendium" }, content: "<p>L'importer d'abord dans la barre des Objets (pour pouvoir le synchroniser) ?</p>", rejectClose: false });
-    if (keep) item = await Item.implementation.create(item.toObject()); }
-  return addToCatalogue(item);
 }
 /* synchronisation : l'objet lié change → l'article suit */
 const _syncT = new Map();
@@ -443,14 +475,15 @@ Hooks.on("updateItem", (item, ch, opts, userId) => {
 });
 /* une copie d'un objet lié n'est pas liée (seul l'objet d'origine synchronise) */
 Hooks.on("preCreateItem", (item, data) => { const ln = data?.flags?.[MOD]?.link; if (ln) item.updateSource({ [`flags.${MOD}.-=link`]: null }); });
-/* bouton sur la fiche d'objet (en-tête) et clic droit dans la barre des Objets */
+/* Manhwa Sheet dispose déjà de « Mettre en vente » dans rpg.js. */
 Hooks.on("getHeaderControlsApplicationV2", (app, controls) => {
-  const doc = app.document; if (!game.user.isGM || doc?.documentName !== "Item") return;
+  const doc = app.document; if (game.system.id === "manhwa-sheet" || !game.user.isGM || doc?.documentName !== "Item") return;
   const run = () => addToCatalogue(app.document); app.options.actions ||= {}; app.options.actions.lhCatAdd = run;
-  controls.push({ icon: "fa-solid fa-store", label: linkOf(doc) ? "Mettre à jour dans le Catalogue" : "Ajouter au Catalogue", action: "lhCatAdd", onClick: run, visible: true });
+  controls.push({ icon: "fa-solid fa-store", label: linkOf(doc) ? "Mettre à jour le modèle" : "Créer un modèle", action: "lhCatAdd", onClick: run, visible: true });
 });
 Hooks.on("getItemContextOptions", (app, opts) => {
-  opts.push({ name: "Ajouter au Catalogue", icon: '<i class="fa-solid fa-store"></i>', condition: () => game.user.isGM,
+  if (game.system.id === "manhwa-sheet" || !game.user.isGM) return;
+  opts.push({ name: "Créer un modèle", icon: '<i class="fa-solid fa-store"></i>', condition: () => game.user.isGM,
     callback: li => { const el = li instanceof HTMLElement ? li : li?.[0]; const it = game.items.get(el?.closest?.("[data-entry-id]")?.dataset.entryId ?? el?.dataset?.entryId); if (it) addToCatalogue(it); } });
 });
 /* requêtes des joueurs (achat) : exécutées par le MJ actif, une à la fois, réponses renvoyées au demandeur ; doublons et requêtes forgées refusés */
@@ -495,7 +528,7 @@ function autoKeys(tpl, M) {
   return res;
 }
 /* ═══════════ Templates CSB créés par le module ═══════════ */
-const TPL_PREFIX = "Catalogue — ";
+const TPL_PREFIX = "Boutique — ";
 const opt = arr => arr.map(v => ({ key: String(v), value: String(v) }));
 const fld = (key, label, extra) => Object.assign({ key, colSpan: 1, rowSpan: 1, cssClass: "", role: 0, editRole: 0, permission: 0, tooltip: "", visibilityFormula: "", editableFormula: "", escapeHTML: false, size: "full-size", label }, extra);
 const selectF = (key, label, options, def, cssClass) => fld(key, label, { type: "select", cssClass, defaultValue: def ?? options[0], selectedOptionType: "custom", options: opt(options) });
@@ -530,8 +563,8 @@ function tplByKey(key) {
   const rows = templates();
   const match = rows.find(t => t.getFlag(MOD, "tplKey") === key);
   if (match || !rows.length) return match || null;
-  const name = TPL_PREFIX + (templateDefs(readDB())[key]?.name || "");
-  return rows.find(t => t.name === name) || null;
+  const name = templateDefs(readDB())[key]?.name || "";
+  return rows.find(t => t.name === TPL_PREFIX + name || t.name === "Catalogue — " + name) || null;
 }
 function templateKeyFor(e) {
   if (e.t === "skill") return "competence"; if (e.t === "title") return "titre"; if (e.t === "weapon") return "arme";
@@ -550,12 +583,12 @@ async function ensureTemplates(update = false, quiet = false) {
     if (!ex) { await Item.create({ name: TPL_PREFIX + def.name, type: "_equippableItemTemplate", img: `modules/${MOD}/icons/${({ competence: "sparkle", titre: "crown", arme: "swords", armure: "shield", accessoire: "ring", consommable: "potion", munition: "arrow", sac: "bag", objet: "box", vehicule: "car", compagnon: "paw", propriete: "house" })[key]}.svg`, ...data, flags: { [MOD]: { tplKey: key } } }); created++; }
     else if (update) { await ex.update({ ...data, flags: { [MOD]: { tplKey: key } } }); updated++; }
   }
-  if (!quiet || created) ui.notifications.info(`Catalogue : ${created} template(s) créé(s)${update ? `, ${updated} mis à jour` : ""}.`);
+  if (!quiet || created) ui.notifications.info(`Boutique · ${created} template(s) créé(s)${update ? `, ${updated} mis à jour` : ""}.`);
   return { created, updated };
 }
 Hooks.once("ready", async () => { if (game.user.isGM && game.users.activeGM?.id === game.user.id && game.settings.get(MOD, "autoTemplates") && !game.modules.get("fiche-manhwa")?.active) { try { await loadBase(); await ensureTemplates(false, true); } catch (e) { console.error(MOD, e); } } });
 class TemplatesMenu extends FormApplication {
-  static get defaultOptions() { return foundry.utils.mergeObject(super.defaultOptions, { id: "lh-tpl", title: "Catalogue — Templates d'objets", template: `modules/${MOD}/templates/templates.hbs`, width: 520 }); }
+  static get defaultOptions() { return foundry.utils.mergeObject(super.defaultOptions, { id: "lh-tpl", title: "Boutique — Templates d'objets", template: `modules/${MOD}/templates/templates.hbs`, width: 520 }); }
   getData() { const defs = templateDefs(readDB()); return { csb: game.system.id === "custom-system-builder", list: Object.entries(defs).map(([k, d]) => ({ key: k, name: TPL_PREFIX + d.name, exists: !!tplByKey(k), fields: d.header.map(f => f.key).join(", ") })) }; }
   activateListeners(html) { super.activateListeners(html); const root = html[0] || html; root.querySelector("[data-create]")?.addEventListener("click", async ev => { ev.preventDefault(); await ensureTemplates(false); this.render(false); }); root.querySelector("[data-update]")?.addEventListener("click", async ev => { ev.preventDefault(); await ensureTemplates(true); this.render(false); }); }
   async _updateObject() {}
@@ -603,7 +636,7 @@ async function itemData(e, M0, db, icon) { let M = M0; db = db || readDB();
     const tpl2 = findTemplate(M, e, db); if (tpl2) M = autoKeys(tpl2, M);
     const props = {}; const set = (k, v) => { if (k && v !== undefined && v !== null && v !== "") props[k] = v; };
     set(M.keyName, e.n); set(M.keyRang, e.rang); set(M.keyRarete, e.rar); set(M.keyType, e.sub || e.cat); set(M.keyCategorie, e.cat); set(M.keyGold, e.price || 0); set(M.keyQuantite, 1); set(M.keyDescription, e.desc); set(M.keyLore, e.lore || ""); set(M.keyNiveau, e.lv ? 1 : null); set(M.keyElement, e.elem || ""); set(M.keyRangNum, rankIndex(db, e.rang) + 1);
-    const sys = { props, description: desc }; if (tpl2) sys.template = tpl2.id; else ui.notifications.warn("Templates du Catalogue introuvables : demandez au MJ d'ouvrir le monde une fois (ils sont créés automatiquement).");
+    const sys = { props, description: desc }; if (tpl2) sys.template = tpl2.id; else ui.notifications.warn("Templates de la Boutique introuvables. Demandez au MJ d'ouvrir le monde une fois (ils sont créés automatiquement).");
     return { ...base, type: M.itemType || "equippableItem", system: sys };
   }
   const types = Object.keys(game.documentTypes?.Item || CONFIG.Item.typeLabels || {}).filter(t => t !== "base");
@@ -617,11 +650,11 @@ class ImportDialog extends FormApplication {
   async _updateObject(_ev, data) { const types = Object.entries(data).filter(([k, v]) => v).map(([k]) => k); if (!types.length) return ui.notifications.warn("Choisis au moins un type."); await importCompendium(types); }
 }
 async function importCompendium(types) {
-  const db = await getDBAsync(); if (!db) return ui.notifications.warn("Le Catalogue est introuvable.");
+  const db = await getDBAsync(); if (!db) return ui.notifications.warn("Les données de la boutique sont introuvables.");
   const M = foundry.utils.mergeObject(foundry.utils.deepClone(MAP_DEFAULT), game.settings.get(MOD, "mapping"));
   for (const t of types) {
     const T = db.types.find(x => x.id === t); const rows = db.items.filter(e => e.t === t); if (!rows.length) continue;
-    const name = `lh-${t.replace(/[^a-z0-9_-]/gi, "_")}`; const label = `${db.meta?.name || "Boutique"} — ${T?.label || t}`;
+    const name = `lh-${t.replace(/[^a-z0-9_-]/gi, "_")}`; const label = `${shopName(db)} — ${T?.label || t}`;
     let pack = game.packs.get(`world.${name}`);
     if (!pack) pack = await CompendiumCollection.createCompendium({ label, name, type: "Item", package: "world" });
     await pack.configure({ locked: false });
@@ -637,16 +670,27 @@ async function importCompendium(types) {
 
 /* ───────────────── Boutons ───────────────── */
 Hooks.on("getSceneControlButtons", controls => {
-  if (!game.user.isGM && !game.settings.get(MOD, "playersCanOpen")) return;
-  const tool = { name: "lh-catalogue", title: "Boutique", icon: "fa-solid fa-store", button: true, order: 99, onChange: () => openBoutique() };
-  if (Array.isArray(controls)) { const c = controls.find(c => c.name === "notes") || controls[0]; c.tools.push({ ...tool, onClick: () => openBoutique() }); }   /* v12 */
-  else { const c = controls.notes || controls.tokens; if (c) c.tools[tool.name] = tool; }   /* v13 : clé = nom */
+  if (!canOpen()) return;
+  const tool = { name: "lh-catalogue", title: "Boutique", icon: "fa-solid fa-store", button: true, order: 99 };
+  if (Array.isArray(controls)) {
+    const group = controls.find(c => c.name === "tokens") || controls[0];
+    group?.tools.push({ ...tool, onClick: showShop });
+  } else {
+    // Foundry 13 affiche les outils de pions dès l’arrivée en scène.
+    const group = controls.tokens || controls.notes;
+    if (group?.tools) group.tools[tool.name] = { ...tool, onChange: showShop };
+  }
 });
 const sidebarBtn = (dir, html, where) => {
-  const mode = game.settings.get(MOD, "sidebarButtons") || "none"; if (mode !== "both" && mode !== where) return;
-  if (!game.user.isGM && !game.settings.get(MOD, "playersCanOpen")) return;
-  const root = html instanceof HTMLElement ? html : html[0]; if (root.querySelector(".bq-cat-btn")) return;
-  const db = readDB(); const btn = document.createElement("button"); btn.type = "button"; btn.className = "bq-cat-btn"; btn.innerHTML = `<i class="fa-solid fa-store"></i> ${esc(db?.meta?.name || "Le Catalogue")}`; btn.addEventListener("click", openBoutique);
+  const mode = game.settings.get(MOD, "sidebarButtons") || "none";
+  if (!canOpen() || (mode !== "both" && mode !== where)) return;
+  const root = html instanceof HTMLElement ? html : html[0];
+  if (root.querySelector(".bq-cat-btn")) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "bq-cat-btn";
+  btn.innerHTML = '<i class="fa-solid fa-store" aria-hidden="true"></i> Boutique';
+  btn.addEventListener("click", showShop);
   (root.querySelector(".directory-header") || root).appendChild(btn);
 };
 Hooks.on("renderItemDirectory", (dir, html) => sidebarBtn(dir, html, "items"));
@@ -673,5 +717,5 @@ Hooks.once("ready", async () => {
       return Object.keys(up).length ? { _id: it.id, ...up } : null; };
     let n = 0; const w = game.items.map(fix).filter(Boolean); if (w.length) { await Item.updateDocuments(w); n += w.length; }
     for (const a of game.actors) { const u = a.items.map(fix).filter(Boolean); if (u.length) { await a.updateEmbeddedDocuments("Item", u); n += u.length; } }
-    await game.settings.set(MOD, "bagFix", 1); if (n) ui.notifications.info(`Catalogue : ${n} sac${n > 1 ? "s" : ""} corrigé${n > 1 ? "s" : ""} (catégorie Sacs et places).`);
+    await game.settings.set(MOD, "bagFix", 1); if (n) ui.notifications.info(`Boutique · ${n} sac${n > 1 ? "s" : ""} corrigé${n > 1 ? "s" : ""} (catégorie Sacs et places).`);
   } catch (err) { console.error(MOD, "bagFix", err); } });

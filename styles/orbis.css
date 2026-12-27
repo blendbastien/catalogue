@@ -31,7 +31,7 @@
 #lh-catalogue .orbis input { cursor:text; }
 #lh-catalogue .orbis :is(input,select) { background:#10141d; }
 #lh-catalogue .orbis input::placeholder { color:#8f9baf; opacity:1; }
-#lh-catalogue .orbis :is(.or-tools,.or-top,.or-topend,.or-top nav,.or-brand,.or-rowtools,.or-switch,.or-title,.or-navhead,.or-buy,.or-total,.or-manage,.or-step,.or-dhead,.or-cost,.or-lines article>div) {
+#lh-catalogue .orbis :is(.or-tools,.or-top,.or-topend,.or-top nav,.or-switch,.or-title,.or-navhead,.or-buy,.or-total,.or-manage,.or-step,.or-dhead,.or-cost,.or-lines article>div) {
   display:flex; align-items:center; gap:8px;
 }
 #lh-catalogue .orbis .or-top {
@@ -40,9 +40,6 @@
   border-bottom:1px solid #343543; background:linear-gradient(100deg,#191c26,#131822 55%,#161c29);
 }
 #lh-catalogue .orbis .or-topend { margin-left:auto; }
-#lh-catalogue .orbis .or-brand { color:var(--gold); font:normal 21px/1 var(--book); font-variant:small-caps; letter-spacing:1px; white-space:nowrap; }
-.or-brand svg { height:39px; width:36px; }
-.or-brand em { color:var(--text); font-style:normal; }
 #lh-catalogue .orbis .or-top nav { gap:3px; }
 #lh-catalogue .orbis .or-top nav button { background:none; border:none; padding:0 15px; color:var(--muted); font-size:13px; position:relative; border-radius:4px; height:37px; }
 #lh-catalogue .orbis .or-top nav button[aria-pressed=true] { color:var(--gold); background:linear-gradient(0deg,#e4c18512,transparent); }
@@ -84,10 +81,8 @@
 #lh-catalogue .orbis .or-route small { font-size:11px; font-variant-numeric:tabular-nums; opacity:.8; }
 #lh-catalogue .orbis .or-route[aria-pressed=true] { color:var(--gold); background:linear-gradient(100deg,#e3ba7321,#dfb06107); border-color:#cba36536; }
 #lh-catalogue .orbis .or-route[aria-pressed=true] i { color:inherit; }
-.or-actions { border-top:1px solid var(--line); padding:14px 0; margin-top:14px; display:grid; gap:6px; }
 .or-shop { background:radial-gradient(ellipse at 60% 0,#1b203080,transparent 58%); }
 #lh-catalogue .orbis .or-tools { flex:none; padding:14px 20px; border-bottom:1px solid var(--line); background:#101520d9; flex-wrap:wrap; }
-#lh-catalogue .orbis .or-tools select { width:104px; }
 #lh-catalogue .orbis .or-search { flex:1 1 118px; position:relative; display:flex; align-items:center; }
 #lh-catalogue .orbis .or-search>i { position:absolute; left:12px; color:var(--muted); font-size:12px; }
 #lh-catalogue .orbis .or-search input { width:100%; padding-left:34px; background:#0b0f18; }
@@ -98,15 +93,7 @@
 #lh-catalogue .orbis .or-title { flex-wrap:wrap; gap:8px; margin:0 0 12px; }
 #lh-catalogue .orbis .or-title>span { font-size:11px; color:var(--muted); }
 #lh-catalogue .orbis .or-title h2 { font:normal 22px/1.24 var(--book); overflow-wrap:anywhere; }
-#lh-catalogue .orbis .or-title>button[data-a=collapse] { text-align:left; white-space:normal; background:none; padding:0; height:auto; color:var(--text); border:none; }
-#lh-catalogue .orbis .or-title>button i { font-size:10px; color:#8e97aa; }
-#lh-catalogue .orbis .or-title .or-promo { color:var(--gold); background:#e4c1850d; padding:4px 8px; border:1px solid #e4c1852b; border-radius:4px; }
-#lh-catalogue .orbis .or-block>p { font-size:12px; color:var(--muted); margin:-7px 0 14px; overflow-wrap:anywhere; }
-#lh-catalogue .orbis .or-rowtools { margin-left:auto; flex-wrap:wrap; gap:4px; }
-#lh-catalogue .orbis .or-rowtools button { padding:0 8px; height:28px; font-size:11px; }
-.or-block + .or-block { margin-top:26px; padding-top:20px; border-top:1px solid var(--line); }
-.or-block.over,.or-drop { outline:1px dashed var(--gold); outline-offset:4px; }
-.or-drop { padding:15px; margin:15px 4px; text-align:center; color:var(--muted); }
+.or-block.over { outline:1px dashed var(--gold); outline-offset:4px; }
 .or-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr)); gap:11px; }
 #lh-catalogue .orbis .or-item {
   display:flex; flex-direction:column; align-items:stretch; justify-content:stretch; gap:0; text-align:left; position:relative;
@@ -136,7 +123,7 @@
 #lh-catalogue .orbis .or-grid.list .or-cardtext { padding:8px 11px; }
 #lh-catalogue .orbis .or-grid.list .or-cost { flex-direction:column; align-items:end; }
 
-/* Les illustrations de secours restent dans une seule ressource locale. */
+/* Planches d’illustrations locales partagées. */
 .or-sprite { display:block; aspect-ratio:1; mix-blend-mode:screen; background:url("../app/reliques.webp") var(--ix) var(--iy) / 500% 500% no-repeat; }
 .or-sprite.art-2 { clip-path:inset(2% 0 4%); }
 .or-sprite.art-3 { clip-path:inset(5% 0 7%); }
@@ -201,40 +188,14 @@
 .bq-link-foot { display:flex; align-items:center; gap:8px; justify-content:space-between; }
 .bq-link-foot button { width:auto; padding-inline:8px; }
 
-
-#lh-catalogue .orbis .bq-tree { padding:0; width:100%; min-width:0; background:none; border:none; }
-#lh-catalogue .orbis .bq-tree :is(.tg,.tn,.tn em) { margin:0; border:none; background:none; box-shadow:none; text-shadow:none; color:inherit; }
-#lh-catalogue .orbis .bq-tree .tn { padding:9px 5px; gap:5px; min-height:38px; font:500 12.5px/1.26 var(--face); letter-spacing:0; text-transform:none; color:#d5dce7; }
-#lh-catalogue .orbis .bq-tree .tn:is(.on,:hover) { background:#e4c18512; color:var(--gold); }
-#lh-catalogue .orbis .bq-tree .tn span { white-space:normal; overflow-wrap:anywhere; }
-#lh-catalogue .orbis .bq-tree .tn .cr { width:13px; height:16px; border:none; background:none; display:grid; place-items:center; color:var(--muted); }
-#lh-catalogue .orbis .bq-tree .tn .cr:not(.fa-solid) { display:none; }
-#lh-catalogue .orbis .bq-tree .tn :is(.ti,.ti3) { width:16px; height:16px; color:var(--tc,var(--gold)); }
-#lh-catalogue .orbis .bq-tree .tn em { padding:0; font:500 10px var(--face); opacity:.7; }
-#lh-catalogue .orbis .bq-tree .tn.f { padding-left:14px; }
-#lh-catalogue .orbis .bq-tree .tn.c { padding-left:20px; font-size:12px; }
-#lh-catalogue .orbis .bq-tree .tn.s { padding-left:34px; font-size:11.5px; }
-#lh-catalogue .orbis .bq-filters { padding:12px; display:flex; flex-wrap:wrap; gap:9px; background:var(--pane); border:1px solid var(--line); margin-bottom:16px; }
-#lh-catalogue .orbis .bq-filters :is(.g,.bq-rchips) { display:flex; flex-wrap:wrap; gap:4px; max-width:100%; }
-#lh-catalogue .orbis .bq-filters button { padding:0 7px; }
-#lh-catalogue .orbis .bq-filters .bq-hex { width:auto; height:42px; clip-path:none; padding:2px 6px; flex-direction:column; gap:1px; color:var(--rc); }
-#lh-catalogue .orbis .bq-filters .on { outline:1px solid var(--rc,var(--gold)); color:var(--gold); background:#e4c1851f; }
-#lh-catalogue .orbis .bq-filters select { max-width:min(100%,165px); }
-#lh-catalogue .orbis.is-compose .or-layout { grid-template-columns:clamp(245px,23cqw,310px) minmax(0,1fr) clamp(304px,26cqw,425px); }
-#lh-catalogue .orbis .bq-src { width:100%; min-width:0; height:100%; min-height:400px; background:none; border:0; }
-#lh-catalogue .orbis .bq-src .bq-tree { flex:0 0 32%; }
-#lh-catalogue .orbis .bq-src .bq-srcl { flex:1; overflow:auto; min-height:0; }
-#lh-catalogue .orbis .bq-src .bq-search input { width:100%; }
-#lh-catalogue .orbis .bq-src-it { cursor:grab; }
 @container bqwin (max-width:1100px) {
-  #lh-catalogue .orbis:is(.is-compose,.orbis) .or-layout { grid-template-columns:minmax(0,1fr) 302px; }
+  #lh-catalogue .orbis .or-layout { grid-template-columns:minmax(0,1fr) 302px; }
   #lh-catalogue .orbis .or-menu { display:inline-flex; }
   #lh-catalogue .orbis .or-layout>.or-nav { display:none; position:absolute; inset:0 auto 0 0; width:min(340px,100%); z-index:5; }
   #lh-catalogue .orbis[data-drawer=nav] .or-layout>.or-nav { display:flex; }
   #lh-catalogue .orbis[data-drawer=nav] .or-shade,
   #lh-catalogue .orbis .or-layout>button.or-shade:enabled:hover { position:absolute; inset:0; width:100%; height:100%; z-index:3; border:0; background:#060912b0; border-radius:0; }
   #lh-catalogue .orbis[data-drawer=nav] .or-shade { display:block; }
-  #lh-catalogue .orbis .or-brand span { display:none; }
   #lh-catalogue .orbis .or-top { gap:8px; padding:9px 12px; }
   #lh-catalogue .orbis .or-top nav button { padding:0 10px; }
   #lh-catalogue .orbis .or-tools { padding:10px 13px; }
@@ -242,7 +203,7 @@
   .or-grid { grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr)); gap:9px; }
 }
 @container bqwin (max-width:820px) {
-  #lh-catalogue .orbis:is(.is-compose,.orbis) .or-layout { grid-template-columns:minmax(0,1fr); }
+  #lh-catalogue .orbis .or-layout { grid-template-columns:minmax(0,1fr); }
   #lh-catalogue .orbis .or-layout>.or-detail { display:none; position:absolute; inset:0 0 0 auto; width:min(390px,100%); z-index:5; }
   #lh-catalogue .orbis:is([data-drawer=detail],[data-drawer=cart]) .or-layout>.or-detail { display:flex; }
   #lh-catalogue .orbis:is([data-drawer=detail],[data-drawer=cart]) .or-shade { display:block; position:absolute; inset:0; width:100%; height:100%; z-index:3; border:0; background:#060912b0; border-radius:0; }
@@ -252,7 +213,6 @@
   #lh-catalogue .orbis .or-topend { flex-wrap:wrap; gap:5px; }
   #lh-catalogue .orbis .or-topend select { max-width:112px; }
   #lh-catalogue .orbis .or-topend button { padding:0 7px; }
-  #lh-catalogue .orbis .or-top .or-brand { display:none; }
   .or-balance { padding:0 4px; }
 }
 @container bqwin (max-width:550px) {
@@ -271,11 +231,6 @@
   #lh-catalogue .orbis .or-cardtext strong { font-size:15px; }
 }
 
-#lh-catalogue .orbis .bq-hex :is(b,em) { margin:0; line-height:1.05; }
-#lh-catalogue .orbis .sy-reserve {display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:15px;min-height:75%; padding:30px 6%; }
-#lh-catalogue .orbis .sy-reserve h2 { font:600 26px var(--label);text-transform:uppercase;letter-spacing:3px;color:#b1e6ff; }
-#lh-catalogue .orbis .sy-reserve>div { display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:500px; }
-#lh-catalogue .orbis .sy-reserve>div button {border-radius:1px;background:#11335b;border-color:#1d6094;}
 #lh-catalogue .orbis .sy-pages {display:flex;align-items:center;justify-content:center;gap:12px;margin:9px auto 16px;}
 #lh-catalogue .orbis .or-route[aria-pressed=true] {border-color:#255d96;background:#10407f52;color:#adf2ff;}
 #lh-catalogue .orbis button[aria-pressed=true]:not(.or-item) {background:#0d3458;border-color:#3274af; color:#b5edff;}
@@ -304,3 +259,6 @@
 #lh-shop-admin .bqm-buttons [data-a=stockWorld] { color:#8fddff; border-color:#3372ae; }
 .or-sprite.supply { background: url("../app/fournitures.webp") var(--ix) var(--iy) / 531.356% 531.356% no-repeat; }
 .or-sprite.accessory { background: url("../app/accessoires.webp") var(--ix) var(--iy) / 518.182% 518.182% no-repeat; }
+.or-sprite.arsenal { background:url("../app/arsenal.webp") var(--ix) var(--iy) / 400% 400% no-repeat; }
+.or-sprite.remedes { background:url("../app/remedes.webp") var(--ix) var(--iy) / 400% 400% no-repeat; }
+.or-sprite.protections { background:url("../app/protections.webp") var(--ix) var(--iy) / 412.5% 412.5% no-repeat; }

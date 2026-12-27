@@ -1,7 +1,16 @@
-.bq-frame .window-content { padding: 0; overflow: hidden; background: #050812; }
-.bq-frame .bq-iframe { width: 100%; height: 100%; border: 0; display: block; background: #050812; }
-.bq-cat-btn { margin: 4px 0; width: 100%; background: linear-gradient(90deg,#0a1024,#12203f); color: #dfe6ff; border: 1px solid #f5c51888; border-radius: 4px; padding: 5px 8px; font-size: 12px; letter-spacing: .06em; cursor: pointer; }
-.bq-cat-btn:hover { border-color: #f5c518; box-shadow: 0 0 10px #f5c51855; }
+/* Accès facultatif dans les répertoires Objets et Journal. */
+button.bq-cat-btn {
+  display:flex; align-items:center; justify-content:center; gap:9px;
+  flex:1 0 100%; width:100%; min-height:34px; margin:4px 0; padding:5px 8px;
+  color:#e7f8ff; background:linear-gradient(115deg,#112c48,#0b172b 52%,#1b1f43);
+  border:1px solid #4986af; border-radius:3px;
+  box-shadow:inset 3px 0 #72dfff; font:700 12px/1.35 var(--font-primary,system-ui),sans-serif;
+  letter-spacing:.12em; text-transform:uppercase; cursor:pointer;
+}
+button.bq-cat-btn i { margin:0; color:#88ebff; }
+button.bq-cat-btn:is(:hover,:focus-visible) {
+  color:#fff; border-color:#9cefff; box-shadow:inset 3px 0 #a6efff, 0 0 8px #48baff4d;
+}
 .bq-map-form .form-group { margin: 4px 0; } .bq-map-form label { flex: 2; } .bq-map-form input { flex: 3; }
 .bq-map-form .hint { font-size: 11px; color: #777; margin: 0 0 8px; }
 
@@ -37,7 +46,7 @@
 /* v2.3.4 — badge de rang : plus de découpe hexagonale (les coins étaient rognés) */
 .bq-bw-badge{clip-path:none !important;border-radius:6px !important;width:46px !important;height:46px !important;}
 
-/* 2.8.0 : fenêtres de réglage du Catalogue (niveaux, recherches) — panneau sombre, texte clair */
+/* Fenêtres de réglage des niveaux — panneau sombre, texte clair */
 .lh-admin .window-content { background: linear-gradient(180deg, #0c1128, #070b18); color: #dfe8ff; }
 .lh-admin .window-content .hint { color: #9fb0d8; font-size: 12px; }
 .lh-admin .window-content label, .lh-admin .window-content td, .lh-admin .window-content th { color: #dfe8ff; }
@@ -75,7 +84,7 @@
 .bq-gv-row input[type="number"] { width: 70px; background: #0b1230; color: #fff; border: 1px solid #2a3a6a; }
 .bq-gv-hint { margin: 0; font-size: 11px; color: #8ea0c8; }
 .bq-gv-ic { font-size: 30px; width: 54px; text-align: center; color: #7ff6ff; }
-/* ── Ajouter au Catalogue (MJ) ── */
+/* ── Modèles du MJ ── */
 .bq-addwin { display: flex; flex-direction: column; gap: 10px; }
 .bq-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
 .bq-add-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #7ff6ff; }

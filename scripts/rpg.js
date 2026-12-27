@@ -1,8 +1,8 @@
-import { supplyArt } from "./fournitures.js";
-/* Consultation commune aux offres, au catalogue et à l’inventaire.
+import { supplyArt, illustrated } from "./fournitures.js";
+/* Consultation commune aux offres et à l’inventaire.
  * Une fiche de lecture n’écrit jamais dans le document. L’édition et les
  * emplacements d’équipement restent sous le contrôle du système de jeu. */
-import { C, esc, nrm, db, rankColor, rarColor, route, picOrIcon, cosPic, cur, fmtFull, fmtShort, levelFor, TAG_RARITY, basePrice, dealLabel } from "./shop-data.js";
+import { C, MOD, esc, nrm, db, rankColor, rarColor, route, picOrIcon, cosPic, cur, fmtFull, fmtShort, levelFor, TAG_RARITY, basePrice, dealLabel } from "./shop-data.js";
 import { publicHTML, rpgOf } from "./sources.js";
 
 export const ic = name => `<i class="fa-solid fa-${name}" aria-hidden="true"></i>`;
@@ -33,12 +33,14 @@ const tiles = [
   /regeneration|guerison|benediction|soin/, /\b(?:anneaux?|bagues?|chevalieres?)\b/, /couronne|diademe/,
   /faucon|aigle|epervier|griffon/, /cheval\b|destrier|monture/, /dirigeable|aeronef|aerostat/, /drone|automate volant/, /chateau|forteresse|citadelle/
 ];
-export function art(e) {
+export function art(e, modelId = e.id) {
   if (e.privilege) return `<i class="or-tag fa-solid ${esc(e.privilege.icon || "fa-tag")}"></i>`;
   if (e.cosm) return cosPic(e);
   const fallback = e.img === "icons/svg/item-bag.svg" || e.img === globalThis.Item?.implementation?.DEFAULT_ICON;
   const own = (!fallback && e.img) || (e.id && C.picOf?.(e.id));
   if (!own || own.includes("last-horizon-catalogue/icons/")) {
+    const special = illustrated.get(modelId);
+    if (special) return special;
     const name = nrm(e.n);
     if (/^(?:dague|poignard|lame|sabre|epee).*(?:giv|froid|glace|glaci|cristal|hiver|gel|boreal)/.test(name))
       return '<span class="or-sprite sy-frost"></span>';
@@ -67,7 +69,7 @@ export function inventoryRows(actor) {
     let root = node;
     while (root?.parent) root = root.parent;
     const eq = equipAction(doc, root, cfg);
-    const e = { n: doc.name, img: doc.img, kind: root?.name || "Objet", cat: node?.parent?.name, sub: node?.name,
+    const e = { id: doc.flags?.[MOD]?.id, n: doc.name, img: doc.img, kind: root?.name || "Objet", cat: node?.parent?.name, sub: node?.name,
       rang: byKey(cfg.ranks, s.rank), rar: byKey(cfg.rarities, s.rarity), price: Number(s.value) || 0, elem: byKey(cfg.elements, s.element),
       origin: String(s.origin || "").startsWith("@") ? String(s.origin).split("|").pop() : byKey(cfg.origins, s.origin),
       brand: s.manufacturer, quantity: s.quantity ?? 1, equipped: eq?.active };
@@ -93,18 +95,13 @@ export async function equip(row, ev, button) {
   await fn.call(sheet, ev, button);
 }
 
-export function itemCard(row, selected, compose) {
-  const { ref, it, e, price, block, reason, doc } = row;
-  const off = it && price < basePrice(it);
-  const badge = reason || (doc ? e.equipped ? "Équipé" : `× ${fmtFull(e.quantity)}`
-    : dealLabel(it?.deal) || (off ? `−${Math.round(100 * (1 - price / basePrice(it)))} %` : ""));
-  const stock = it?.stock !== "" && it?.stock != null;
+export function itemCard({ref, e, price, doc}, selected) {
+  const badge = e.equipped ? "Équipé" : `× ${fmtFull(e.quantity)}`;
   const sub = e.sub || e.cat || type(e);
-  return `<button type="button" class="or-item${reason ? " unavailable" : ""}" data-ref="${esc(ref)}" aria-pressed="${selected}" style="${tone(e)}"
-    ${it ? `data-b="${esc(block.id)}" data-k="${esc(it.k)}"` : `data-id="${esc(doc?.id || e.id)}"`}${compose ? ' draggable="true"' : ""}>
+  return `<button type="button" class="or-item" data-ref="${esc(ref)}" aria-pressed="${selected}" style="${tone(e)}" data-id="${esc(doc.id)}">
     <span class="or-icon">${art(e)}${rank(e)}${badge ? `<small class="or-badge">${esc(badge)}</small>` : ""}</span>
     <span class="or-cardtext"><small>${esc(e.rar || sub)}</small><strong>${esc(e.n)}</strong><span>${esc(sub)}</span></span>
-    <span class="or-cost">${gold(price)}${stock ? `<small aria-label="Stock">${ic("boxes-stacked")} ${fmtShort(it.stock)}</small>` : ""}</span>
+    <span class="or-cost">${gold(price)}</span>
   </button>`;
 }
 const fact = (text, value) => (value === undefined || value === null || value === "") ? "" : `<div><dt>${esc(text)}</dt><dd>${esc(value)}</dd></div>`;
@@ -121,7 +118,7 @@ export function profile(row, s) {
   const stats = (rpg?.stats || []).map(x => fact(x.label,x.value)).join("");
   const effects = (group, title, symbol) => (group || []).map(x => attribute([title, x.name].filter(Boolean).join(" · "), x.description, symbol)).join("");
   return `<div class="or-profile" style="${tone(e)}">
-    <div class="or-hero"><div>${rune}${art(e)}</div>${rank(e)}</div>
+    <div class="or-hero"><div>${rune}${art(e, it?.catalogId)}</div>${rank(e)}</div>
     <div class="or-naming"><small>${esc(e.rar || type(e))}</small><h2>${esc(e.n)}</h2><p>${esc(path)}</p></div>
     ${desc ? `<p class="or-description">${esc(desc)}</p>` : ""}
     ${stats ? `<dl class="or-stats">${stats}</dl>` : ""}
@@ -149,7 +146,7 @@ async function showDocument(doc) {
   const cfg = globalThis.MANHWA?.config?.() || {};
   const paths = globalThis.MANHWA?.categoryPath?.(doc.system.category) || [];
   const s = doc.system;
-  const e = { n: doc.name, img: doc.img, kind: paths[0], cat: paths.slice(1).join(" / "), rang: byKey(cfg.ranks,s.rank),
+  const e = { id: doc.flags?.[MOD]?.id, n: doc.name, img: doc.img, kind: paths[0], cat: paths.slice(1).join(" / "), rang: byKey(cfg.ranks,s.rank),
     rar: byKey(cfg.rarities,s.rarity), price: Number(s.value) || 0, quantity: s.quantity ?? 1, elem: byKey(cfg.elements,s.element),
     origin: String(byKey(cfg.origins,s.origin)).split("|").pop(), brand: s.manufacturer };
   const result = await foundry.applications.api.DialogV2.wait({

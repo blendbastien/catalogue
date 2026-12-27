@@ -44,7 +44,8 @@ export function registerShopSettings() {
   S("shopLog", { scope: "world", config: false, type: Object, default: { list: [] } });
   S("signal", { scope: "world", config: false, type: Object, default: { name: "Signal Quotidien", cycles: [] } });
   S("ticker", { scope: "world", config: false, type: Object, default: { custom: [], off: [] } });
-  S("catalogPublic", { name: "Les joueurs peuvent consulter le catalogue complet", hint: "Onglet « Catalogue » de la Boutique, en lecture seule (rien ne s'y achète).", scope: "world", config: true, type: Boolean, default: true });
+  // Compatibilité des anciens modules. Ce réglage n’active plus aucun écran.
+  S("catalogPublic", { scope: "world", config: false, type: Boolean, default: true });
   S("lockedMode", { name: "Objets et blocs verrouillés", hint: "Ce que voit un joueur quand son niveau ou ses étiquettes ne suffisent pas.", scope: "world", config: true, type: String, choices: { hide: "Cachés (défaut)", show: "Visibles avec « Niveau X requis » / « Étiquette requise »" }, default: "hide" });
   S("tickerOn", { name: "Bandeau défilant (nouvelles du cosmos)", scope: "world", config: true, type: Boolean, default: true });
   S("shopSkill", { name: "Compétence qui permet d'acheter", hint: "Nom exact de la compétence sur la fiche. Sans elle, le personnage peut consulter mais pas acheter. Vide = tout le monde peut acheter.", scope: "world", config: true, type: String, default: "Accès à la Boutique" });
@@ -90,6 +91,7 @@ export const inGroup = (a, gid, s = readShop()) => !!s.groups.find(g => g.id ===
 /* L’index métier et les deux tables d’ordre ne vivent que pour la
  * révision courante. Une édition du delta invalide aussi la grille des prix. */
 let _db = null, _dbKey = null, _idx = null, rankOrder, rarityOrder;
+let customIds = [];
 const emptyDB = { items: [], ranks: [], rars: [], types: [], cats: [] };
 const positions = (rows, key) => {
   const order = new Map();
@@ -99,7 +101,8 @@ const positions = (rows, key) => {
 export function db() {
   const key = String(game.settings.get(MOD, "delta") || "");
   if (_db && _dbKey === key) return _db;
-  const d = (C.snapshot || C.getDB)?.();
+  customIds = [];
+  const d = C.snapshot ? C.snapshot(customIds) : C.getDB?.();
   if (!d) return emptyDB;
   _db = d; _dbKey = key; _idx = null; _grid = null;
   rankOrder = positions(d.ranks, "id");
@@ -138,6 +141,20 @@ export function entry(id) {
     for (const e of d.items || []) _idx.set(e.id, e);
   }
   return _idx.get(id) || null;
+}
+// Les sélecteurs de la boutique ne parcourent que les assortiments et les
+// ajouts du MJ. Les anciennes références restent lisibles via entry et l’API.
+const assortments = new Map(collections.flatMap(c => c.rows.map(([id]) => [id, c.name])));
+export const assortmentOf = id => assortments.get(id) || "Autres modèles";
+export function shopModels({ unlisted = false, selected = [] } = {}) {
+  db();
+  const ids = new Set(assortments.keys());
+  for (const id of customIds) ids.add(id);
+  for (const id of selected) ids.add(id);
+  if (unlisted) {
+    for (const b of readShop().blocks) for (const it of b.items || []) ids.delete(it.catalogId || it.id);
+  }
+  return Array.from(ids, entry).filter(e => e && !e.direct);
 }
 export function rankIdx(r) {
   if (!rankOrder) db();
@@ -392,7 +409,7 @@ export function gridPrice(e, g) { if (!e || !g) return null; const b = Number(g.
 export function anomalies(s = shop()) {
   const g = s.priceGrid || GRID_DEFAULT(); const out = []; const seen = new Map();
   for (const b of s.blocks) for (const it of b.items || []) { if (it.tag) continue; const e = entry(it.id); const w = [];
-    if (!e || e.missing) { out.push({ b, it, e, w: [e?.noPrice ? "Prix à confirmer" : e?.direct ? "Source introuvable" : "Objet introuvable au catalogue"] }); continue; }
+    if (!e || e.missing) { out.push({ b, it, e, w: [e?.noPrice ? "Prix à confirmer" : e?.direct ? "Source introuvable" : "Article introuvable"] }); continue; }
     if (seen.has(it.id)) w.push(`Aussi dans « ${seen.get(it.id)} »`); else seen.set(it.id, b.name);
     const gp = gridPrice(e, g); const p = basePrice(it); if (gp && (p < gp * (1 - g.tol / 100) || p > gp * (1 + g.tol / 100))) w.push(`Prix ${fmtShort(p)} hors grille (conseillé ${fmtShort(gp)})`);
     if (!p) w.push("Prix à 0"); if (!String(e.desc || "").trim()) w.push("Pas de description");

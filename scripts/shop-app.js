@@ -9,7 +9,7 @@ import {
   refreshSources,
   openSource,
 } from "./sources.js";
-import { storefront, spotlight } from "./market.js";
+import { storefront, spotlight, batchSize } from "./market.js";
 import { addCollection } from "./collections.js";
 import { action, ic, equip, tagEntry, profile, gold } from "./rpg.js";
 import {
@@ -39,13 +39,11 @@ import {
   cosOwned,
 } from "./shop-data.js";
 import * as SFX from "./sfx.js";
-import { pickWorld } from "./worlds.js";
 import { byWorld, byEpoch, lsGet, lsSet, weOpts, worldList, epochList } from "./shop-options.js";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 
 const defaultFilters = () => ({
   ranks: [],
-  type: "",
   sort: "default",
   afford: false,
   rar: "",
@@ -70,9 +68,8 @@ export class ShopApp extends ApplicationV2 {
   static open(opts = {}) {
     const app = (ShopApp.instance ||= foundry.applications.instances.get("lh-catalogue") || new ShopApp());
     if (opts.tab) {
-      app.tab = opts.tab;
+      app.tab = opts.tab === "pack" ? "pack" : "shop";
       app.drawer = "";
-      app.compose = false;
     }
     if (opts.actor) {
       app.actorId = opts.actor.id || opts.actor;
@@ -95,11 +92,9 @@ export class ShopApp extends ApplicationV2 {
     this.focused = "";
     this.busy = false;
     this.cart = [];
-    this.compose = false;
-    this.showF = false;
     this.news = null;
-    this.cq = "";
-    this.cN = 24;
+    this.dept = "";
+    this.sub = "";
   }
   get title() {
     return "Boutique";
@@ -128,7 +123,7 @@ export class ShopApp extends ApplicationV2 {
   }
 
   get stage() {
-    return this.tab === "shop" && !this.compose;
+    return this.tab === "shop";
   }
 
   async _renderHTML() {
@@ -141,6 +136,8 @@ export class ShopApp extends ApplicationV2 {
       this[this.pendingSearch.dataset.k] = this.pendingSearch.value;
       this.page = 0;
       this.pendingSearch = null;
+      this._resetScroll = true;
+      this.sub = "";
       clearTimeout(this.searchTimer);
     }
     await C.loadBase();
@@ -148,31 +145,22 @@ export class ShopApp extends ApplicationV2 {
       gm = game.user.isGM,
       a = this.actor,
       buyer = a || (gm && game.actors.get(this.actorId)) || null;
-    const pub = gm || game.settings.get(MOD, "catalogPublic");
     const owns = buyer && (gm || buyer.isOwner) && game.system.id === "manhwa-sheet";
-    const tabs = [
-      ["shop", "store", "Boutique"],
-      ...(pub ? [["cat", "book-open", "Catalogue"]] : []),
-      ...(owns ? [["pack", "box-open", "Inventaire"]] : []),
-    ];
+    const tabs = [["shop", "store", "Boutique"], ...(owns ? [["pack", "box-open", "Inventaire"]] : [])];
     if (!tabs.some(([key]) => key === this.tab)) this.tab = "shop";
-    if (!gm) this.compose = false;
     if (this.buyerKey !== buyer?.uuid) {
       this.cart = [];
       this.page = 0;
-      this.aisle = "";
+      this.aisle = this.dept = this.sub = "";
+      this._resetScroll = true;
       this.buyerKey = buyer?.uuid;
       this.focused = "";
       this.qty = 1;
       this.drawer = "";
     }
-    const offers = this.tab === "shop";
     const balance = this.balance(),
       cartN = this.cart.reduce((n, x) => n + x.q, 0);
-    const compose = gm && offers && this.compose;
     const visible = this.stage || this.cart.length ? visibleFor(a, s) : [];
-    // La composition ne résout que les articles du rayon déplié.
-    const list = compose ? s.blocks.map((b) => ({ b })) : visible;
     this.liveRows = new Map();
     this.onSale = new Map();
     const wanted = new Set(this.cart.map((l) => l.k));
@@ -183,10 +171,10 @@ export class ShopApp extends ApplicationV2 {
         }
     }
     if (this.stage) {
-      return storefront(this, { s, a, buyer, gm, list, balance, cartN, pub, owns });
+      return storefront(this, { s, a, buyer, gm, list: visible, balance, cartN, owns });
     }
     this.renderWorkspace ||= (await import("./workspace.js")).workspace;
-    return this.renderWorkspace(this, { s, a, buyer, gm, balance, cartN, list, tabs, compose });
+    return this.renderWorkspace(this, { s, a, buyer, gm, balance, cartN, tabs });
   }
 
   balance() {
@@ -255,7 +243,7 @@ export class ShopApp extends ApplicationV2 {
       const world = worldItemLabel(e);
       if (world) controls += action("world", "box", world, 'class="sy-model"');
       if (!e.missing && !it?.tag) controls += action("give", "gift", "Donner");
-      if (!it) controls += action("add", "plus", "Au rayon", 'class="or-primary"');
+      if (s.blocks.length > 1) controls += action("move", "right-left", "Déplacer");
       if (it) {
         controls +=
           action("editOffer", "sliders", "Offre") +
@@ -264,14 +252,12 @@ export class ShopApp extends ApplicationV2 {
       }
       if (!e.missing && !it?.tag && !(world && e.direct && !e.src?.startsWith("Compendium.")))
         controls += action("editObject", "pen", e.direct ? "Ouvrir la source" : "Modifier l’objet", "", true);
-      if (!it) controls += action("delEntry", "trash", e.cosm ? "Masquer" : "Retirer du catalogue", "", true);
     }
-    const footer = !it && !doc ? `<div class="or-total"><span>Valeur</span>${gold(row.price, true)}</div>` : "";
     return (
       head +
       `<div class="or-reading" data-scroll="article">${profile(row, s)}</div>
       <footer class="or-checkout" data-b="${esc(block?.id)}" data-k="${esc(it?.k)}" data-id="${esc(e.id)}">
-        ${footer}${it ? this.checkout(row) : ""}
+        ${it ? this.checkout(row) : ""}
         ${controls ? `<div class="or-manage">${controls}</div>` : ""}
       </footer>`
     );
@@ -353,8 +339,10 @@ export class ShopApp extends ApplicationV2 {
     }
     const next = detail.querySelector("[data-scroll]");
     if (next) next.scrollTop = y;
-    for (const card of root.querySelectorAll(".or-item"))
-      card.setAttribute("aria-pressed", String(card.dataset.ref === this.focused));
+    for (const card of root.querySelectorAll(".or-item")) {
+      const current = String(card.dataset.ref === this.focused);
+      if (card.getAttribute("aria-pressed") !== current) card.setAttribute("aria-pressed", current);
+    }
   }
   select(ref) {
     if (this.busy) return;
@@ -441,22 +429,19 @@ export class ShopApp extends ApplicationV2 {
       ${can ? "" : `<span class="bq-warn" data-tooltip="Il faut la compétence « ${esc(game.settings.get(MOD, "shopSkill"))} » pour acheter."><i class="fa-solid fa-eye"></i>Consultation</span>`}
       <span class="bq-tags">${shown.map(badge).join("")}${more.length ? `<span class="bq-more" tabindex="0">+${more.length}<span class="bq-morelist">${more.map(badge).join("")}</span></span>` : ""}</span></div>`;
   }
-  fCount(includeSort = true) {
+  fCount() {
     return (
       (this.f.ranks.length ? 1 : 0) +
-      (this.f.type ? 1 : 0) +
       (this.f.rar ? 1 : 0) +
       (this.f.world ? 1 : 0) +
       (this.f.epoch ? 1 : 0) +
-      (this.f.afford ? 1 : 0) +
-      (includeSort && this.f.sort !== "default" ? 1 : 0)
+      (this.f.afford ? 1 : 0)
     );
   }
   filtersHTML() {
     const d = db();
     return `<div class="bq-filters">
     <div class="g"><small>Rang</small>${(d.ranks || []).map((r) => `<button class="bq-chip${this.f.ranks.includes(r.id) ? " on" : ""}" data-a="fRank" data-v="${esc(r.id)}" style="--rc:${esc(r.color)}">${esc(r.id)}</button>`).join("")}</div>
-    <div class="g"><small>Type</small><select data-k="fType"><option value="">Tous</option>${(d.types || []).map((t) => `<option value="${esc(t.id)}"${this.f.type === t.id ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select></div>
     <div class="g"><small>Rareté</small><select data-k="fRar"><option value="">Toutes</option>${(d.rars || []).map((r) => `<option${this.f.rar === r.name ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></div>
     <div class="g"><small>Monde</small><select data-k="fWorld">${weOpts(this.f.world, "Tous", "(sans monde)", worldList())}</select></div>
     <div class="g"><small>Époque</small><select data-k="fEpoch">${weOpts(this.f.epoch, "Toutes", "(sans époque)", epochList())}</select></div>
@@ -496,17 +481,12 @@ export class ShopApp extends ApplicationV2 {
             String(x.e?.n || "").localeCompare(String(y.e?.n || ""), "fr")),
       );
   }
-  get cpath() {
-    return (this._cp ||= { t: "", f: "", c: "", s: "" });
-  }
   /* ── affichage : on garde le bandeau, le décor, le défilement et la saisie en cours ── */
   _replaceHTML(html, content) {
     const keep = {};
     content.querySelectorAll("[data-keep]").forEach((n) => (keep[n.dataset.keep] = n));
     const sc = Object.create(null);
     content.querySelectorAll("[data-scroll]").forEach((n) => (sc[n.dataset.scroll] = n.scrollTop));
-    this._treeTop = content.querySelector(".bq-tree")?.scrollTop ?? this._treeTop;
-    const src = content.querySelector(".bq-srcl")?.scrollTop || 0;
     const fk =
       document.activeElement?.matches?.("input[data-k]") && content.contains(document.activeElement)
         ? { k: document.activeElement.dataset.k, s: document.activeElement.selectionStart }
@@ -519,14 +499,18 @@ export class ShopApp extends ApplicationV2 {
     if (this._resetScroll) {
       this._resetScroll = false;
       delete sc[this.tab];
+      delete sc.preview;
+      delete sc.article;
     }
     content.querySelectorAll("[data-scroll]").forEach((n) => {
       if (sc[n.dataset.scroll]) n.scrollTop = sc[n.dataset.scroll];
     });
-    const tr = content.querySelector(".bq-tree");
-    if (tr && this._treeTop != null) tr.scrollTop = this._treeTop;
-    const sl = content.querySelector(".bq-srcl");
-    if (sl) sl.scrollTop = src;
+    const type = content.querySelector(".mk-types [aria-pressed=true]");
+    if (type?.offsetWidth) type.scrollIntoView({ block: "nearest" });
+    if (this.reveal) {
+      this.reveal = false;
+      content.querySelector(".mk-tile[aria-pressed=true]")?.scrollIntoView({ block: "nearest" });
+    }
     if (fk) {
       const i = content.querySelector(`[data-k="${fk.k}"]`);
       if (i) {
@@ -583,8 +567,6 @@ export class ShopApp extends ApplicationV2 {
         console.error(MOD, error);
         ui.notifications.error("Action interrompue. Vérifie le personnage et la disponibilité de l’objet.");
       });
-    for (const card of root.querySelectorAll(".or-item"))
-      card.setAttribute("aria-pressed", String(card.dataset.ref === this.focused));
     root.addEventListener("click", (ev) => {
       const t = ev.target.closest("[data-a],.or-item");
       if (!t || t.disabled) return;
@@ -606,10 +588,22 @@ export class ShopApp extends ApplicationV2 {
         ev.target.matches(".mk-tile") &&
         ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"].includes(ev.key)
       ) {
-        const grid = ev.target.parentElement;
-        const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
-        const offset = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[ev.key];
-        const next = grid.children[Array.from(grid.children).indexOf(ev.target) + offset];
+        const cards = Array.from(ev.target.parentElement.querySelectorAll(".mk-tile"));
+        const index = cards.indexOf(ev.target);
+        const step = ["ArrowLeft", "ArrowUp"].includes(ev.key) ? -1 : 1;
+        let next = cards[index + step];
+        // Un intertitre peut interrompre une rangée. Viser la colonne la plus proche.
+        if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+          const y = ev.target.offsetTop,
+            x = ev.target.offsetLeft;
+          next = null;
+          for (let i = index + step; cards[i]; i += step) {
+            const card = cards[i];
+            if (card.offsetTop === y) continue;
+            if (next && card.offsetTop !== next.offsetTop) break;
+            if (!next || Math.abs(card.offsetLeft - x) < Math.abs(next.offsetLeft - x)) next = card;
+          }
+        }
         if (next?.dataset.ref) {
           ev.preventDefault();
           this.select(next.dataset.ref);
@@ -621,8 +615,10 @@ export class ShopApp extends ApplicationV2 {
         ev.preventDefault();
         clearTimeout(this.searchTimer);
         this.drawer = "";
-        this.page = 0;
+        this.pendingSearch = null;
         this.q = ev.target.value;
+        this.sub = "";
+        this._resetScroll = true;
         this.render();
         return;
       }
@@ -632,14 +628,6 @@ export class ShopApp extends ApplicationV2 {
         this.drawer = "";
         this.patchDetails();
       }
-      if (["Enter", " "].includes(ev.key) && ev.target.matches(".tn,.bq-src-it")) {
-        ev.preventDefault();
-        ev.target.click();
-      }
-    });
-    root.querySelectorAll(".tn").forEach((t) => {
-      t.tabIndex = 0;
-      t.setAttribute("role", "button");
     });
     root.addEventListener("input", (ev) => {
       const el = ev.target;
@@ -715,22 +703,25 @@ export class ShopApp extends ApplicationV2 {
 
   async field(k, el) {
     const v = el.type === "checkbox" ? el.checked : el.value;
+    this._resetScroll = true;
+    if (k === "sub" || k === "department") return this.browse(k, v);
     if (k === "rayon") {
       this.aisle = v;
+      this.sub = "";
       this.page = 0;
       this.drawer = "";
       this.focused = "";
       return this.render();
     }
     this.page = 0;
-    this._resetScroll = true;
     if (k === "iq") {
       this.iq = v;
       return this.render();
     }
     if (k === "q") {
-      this.drawer = "";
+      this.drawer = this.focused = "";
       this.q = v;
+      this.sub = "";
       return this.render();
     }
     if (k === "actor") {
@@ -746,28 +737,22 @@ export class ShopApp extends ApplicationV2 {
       this.cart = [];
       return this.render();
     }
-    if (k === "fType") this.f.type = v;
-    else if (k === "fRar") this.f.rar = v;
+    if (k === "fRar") this.f.rar = v;
     else if (k === "fWorld") this.f.world = v;
     else if (k === "fEpoch") this.f.epoch = v;
     else if (k === "fSort") this.f.sort = v;
     else if (k === "fAfford") this.f.afford = v;
-    else if (k === "cq") {
-      this.cq = v;
-      this.cN = 24;
-    } else if (k === "cRar") {
-      this.cRar = v;
-    } else if (k === "cWorld") {
-      this.cWorld = v;
-    } else if (k === "cEpoch") {
-      this.cEpoch = v;
-    } else if (k === "cGroup") {
-      this.cGroup = v;
-      lsSet("cGroup", v);
-    } else if (k === "cSort") {
-      this.cSort = v;
-    }
+    if (k === "fSort") this.focused = "";
     this.render();
+  }
+  browse(key, value) {
+    if (key === "department") {
+      this.dept = value;
+      this.sub = "";
+    } else this.sub = value;
+    this.drawer = this.focused = "";
+    this._resetScroll = true;
+    return this.render();
   }
   async act(a, el, ev) {
     const s = shop(),
@@ -775,7 +760,11 @@ export class ShopApp extends ApplicationV2 {
       k = el.closest("[data-k]")?.dataset.k;
     const row = this.selectRow,
       gmApi = () => import("./shop-gm.js");
-    if (this.stage && ["admin", "newBlock", "sync"].includes(a) && this.drawer === "nav") {
+    if (
+      this.stage &&
+      ["admin", "newBlock", "sync", "delBlock", "upBlock", "restockB"].includes(a) &&
+      this.drawer === "nav"
+    ) {
       this.drawer = "";
       this.patchDetails();
     }
@@ -784,24 +773,16 @@ export class ShopApp extends ApplicationV2 {
       this.pendingSearch = null;
       clearTimeout(this.searchTimer);
     }
-    if (
-      [
-        "tab",
-        "aisle",
-        "family",
-        "reset",
-        "cPath",
-        "fRank",
-        "fReset",
-        "cRank",
-        "cAll",
-        "cRankClr",
-        "cTog",
-        "pickWorld",
-      ].includes(a)
-    )
+    if (["tab", "aisle", "family", "reset", "fRank", "fReset", "preset"].includes(a)) {
       this.page = 0;
+      this._resetScroll = true;
+    }
     switch (a) {
+      case "more":
+        this.limit += batchSize;
+        return this.render();
+      case "department":
+        return this.browse(a, el.dataset.v);
       case "inspect":
         this.drawer = "detail";
         return this.patchDetails(true);
@@ -821,6 +802,7 @@ export class ShopApp extends ApplicationV2 {
           return ui.notifications.warn("Ce rayon existe déjà ou tous ses articles sont déjà proposés ou retirés.");
         }
         this.aisle = block.id;
+        this.dept = this.sub = "";
         this.q = "";
         this.f = defaultFilters();
         this.drawer = "";
@@ -845,14 +827,13 @@ export class ShopApp extends ApplicationV2 {
       }
       case "tab":
         this.tab = el.dataset.v;
-        this.compose = false;
-        this.showF = false;
         this.drawer = "";
         this.focused = "";
         return this.render();
       case "aisle":
       case "family":
         this[a] = el.dataset.v;
+        if (a === "aisle") this.sub = "";
         if (a === "aisle" && this.drawer === "nav") {
           this.q = "";
           this.f = defaultFilters();
@@ -890,10 +871,10 @@ export class ShopApp extends ApplicationV2 {
       case "give":
         if (game.user.isGM) return C.giveEntry?.(row.e);
         return;
-      case "add": {
-        if (!game.user.isGM) return;
-        const id = await (await gmApi()).pickBlock();
-        if (id) return this.addTo(id, row.e.id);
+      case "move": {
+        if (!game.user.isGM || !row?.it) return;
+        const dest = await (await gmApi()).pickBlock(row.block.id);
+        if (dest && dest !== row.block.id) return this.addTo(dest, row.it.id, row.it.k);
         return;
       }
       case "cart":
@@ -928,20 +909,8 @@ export class ShopApp extends ApplicationV2 {
         return this.purchase(this.cartQuotes, true);
       case "reset":
         this.drawer = "";
-        this.q = this.cq = this.iq = "";
+        this.q = this.sub = "";
         this.f = defaultFilters();
-        this.cWorld = this.cRar = this.cEpoch = "";
-        this.cRanks = [];
-        this._cp = null;
-        return this.render();
-      case "pickWorld": {
-        const v = await pickWorld(this.cWorld, db());
-        if (v === undefined || v === (this.cWorld || "")) return;
-        this.cWorld = v;
-        return this.render();
-      }
-      case "filters":
-        this.showF = !this.showF;
         return this.render();
       case "view":
         this.view = el.dataset.v;
@@ -955,19 +924,6 @@ export class ShopApp extends ApplicationV2 {
       case "fReset":
         this.q = "";
         this.f = defaultFilters();
-        return this.render();
-      case "cRank": {
-        const v = el.dataset.v;
-        this.cRanks ||= [];
-        this.cRanks = this.cRanks.includes(v) ? this.cRanks.filter((x) => x !== v) : [...this.cRanks, v];
-        this.cN = 24;
-        return this.render();
-      }
-      case "cRankClr":
-        this.cRanks = [];
-        return this.render();
-      case "cAll":
-        this.cAll = !this.cAll;
         return this.render();
       case "newInAisle": {
         const name = s.blocks.find((b) => b.id === bid)?.name;
@@ -983,77 +939,16 @@ export class ShopApp extends ApplicationV2 {
         this.seek = true;
         return this.render();
       }
-      case "newEntry":
-        return (await gmApi()).newEntry({ ...this.cpath });
-      case "delEntry":
-        return (await gmApi()).delEntry(el.closest("[data-id]").dataset.id);
-      case "cTog": {
-        const a2 = el.closest("[data-t]");
-        const d2 = a2.dataset;
-        const k2 = d2.c ? `t|${d2.t}|c|${d2.c}` : d2.f ? `t|${d2.t}|${d2.f}` : `t|${d2.t}`;
-        const o = (this.cOpen ||= new Set());
-        if (o.has(k2)) o.delete(k2);
-        else o.add(k2);
-        lsSet("cOpen", [...o]);
-        const p = this.cpath;
-        if (!o.has(k2) && p.t === d2.t && (!d2.f || p.f === d2.f) && (!d2.c || p.c === d2.c)) {
-          if (d2.c) p.s = "";
-          else if (d2.f) {
-            p.c = "";
-            p.s = "";
-          } else {
-            p.f = "";
-            p.c = "";
-            p.s = "";
-          }
-          this._cp = { ...p, ...(d2.c ? {} : d2.f ? { f: d2.f } : { t: d2.t }) };
-        }
-        return this.render();
-      }
-      case "cPath": {
-        if (!this.compose || this.tab !== "shop") this.drawer = "";
-        if (ev.target.closest('[data-a="cTog"]')) return;
-        const d2 = el.dataset;
-        this._cp = { t: d2.t || "", f: d2.f || "", c: d2.c || "", s: d2.s || "" };
-        this.cN = 24;
-        const o = (this.cOpen ||= new Set());
-        if (d2.t) o.add(`t|${d2.t}`);
-        if (d2.f) o.add(`t|${d2.t}|${d2.f}`);
-        if (d2.c) o.add(`t|${d2.t}|c|${d2.c}`);
-        lsSet("cOpen", [...o]);
-        const sc = this.element?.querySelector('[data-scroll="cat"]');
-        if (sc) sc.scrollTop = 0;
-        this._resetScroll = true;
-        return this.render();
-      }
-      case "stockFromList": {
-        if (!game.user.isGM || !this.compose) return;
-        const id = el.dataset.id,
-          target = await (await gmApi()).pickBlock();
-        if (target) {
-          this.drawer = "";
-          return this.addTo(target, id);
-        }
-        return;
-      }
-      case "srcMore":
-        this.cN += 24;
-        return this.render();
-      case "collapse":
-        this.aisle = bid;
-        this.page = 0;
-        this.focused = "";
-        return this.render();
-      case "compose":
-        this.page = 0;
-        this.compose = !this.compose;
-        this.showF = false;
-        this.drawer = "";
-        return this.render();
       case "admin":
         return (await gmApi()).AdminApp.open();
-      case "newBlock":
-        return (await gmApi()).editBlock(null);
+      case "newBlock": {
+        if (!game.user.isGM) return;
+        const id = await (await gmApi()).editBlock(null);
+        if (!id) return;
+        this.q = "";
+        this.f = defaultFilters();
+        return this.field("rayon", { value: id });
+      }
       case "editBlock":
         return (await gmApi()).editBlock(bid);
       case "delBlock": {
@@ -1110,22 +1005,33 @@ export class ShopApp extends ApplicationV2 {
         });
     }
   }
-  /** ajoute un objet du catalogue à un rayon (un objet n'est que dans un seul rayon : avertissement) */
+  /** Le déplacement conserve la clé de l’offre, son stock et ses limites. */
   async addTo(bid, id, fromK) {
     if (!game.user.isGM) return;
     const s = shop();
-    const e = entry(id);
-    if (!e) return;
-    const other = blocksWith(s, id).find((b) => b.id !== bid);
     if (fromK && findItem(s, fromK)?.b.id === bid) return;
-    if (fromK)
-      return editShop((x) => {
+    if (fromK) {
+      const moved = await editShop((x) => {
         const f = findItem(x, fromK);
         const dest = x.blocks.find((y) => y.id === bid);
         if (!f || !dest || f.b === dest) return false;
         f.b.items = f.b.items.filter((y) => y.k !== fromK);
         (dest.items ||= []).push(f.it);
       });
+      if (moved) {
+        this.drawer = this.q = "";
+        this.f = defaultFilters();
+        this.aisle = bid;
+        this.seek = true;
+        this.focused = "o:" + fromK;
+        this.qty = 1;
+        return this.render();
+      }
+      return;
+    }
+    const e = entry(id);
+    if (!e) return;
+    const other = blocksWith(s, id).find((b) => b.id !== bid);
     if (other || blocksWith(s, id).some((b) => b.id === bid))
       return ui.notifications.warn(
         `« ${e.n} » est déjà dans le rayon « ${(other || s.blocks.find((b) => b.id === bid)).name} ». Un objet ne peut être que dans un seul rayon.`,
@@ -1165,12 +1071,8 @@ export class ShopApp extends ApplicationV2 {
     m.className = "bq-ctx";
     const items = [
       ["info", "fa-circle-info", "Fiche complète"],
-      ...(e && !e.missing
-        ? [
-            ["give", "fa-gift", e.cosm ? "Donner (débloquer)…" : "Donner…"],
-            ...(f ? [] : [["add", "fa-plus", "Ajouter à un rayon"]]),
-          ]
-        : []),
+      ...(f && shop().blocks.length > 1 ? [["move", "fa-right-left", "Déplacer…"]] : []),
+      ...(e && !e.missing ? [["give", "fa-gift", e.cosm ? "Donner (débloquer)…" : "Donner…"]] : []),
     ];
     m.innerHTML = `${e ? `<header>${esc(e.n)}</header>` : ""}${items.map(([a, ic, l]) => `<a data-c="${a}"><i class="fa-solid ${ic}"></i>${l}</a>`).join("")}`;
     document.body.appendChild(m);
@@ -1198,10 +1100,10 @@ export class ShopApp extends ApplicationV2 {
         return;
       }
       if (a === "give") return C.giveEntry?.(e);
-      if (a === "add") {
+      if (a === "move") {
         const G = await import("./shop-gm.js");
-        const bid = await G.pickBlock();
-        if (bid) this.addTo(bid, e.id);
+        const bid = await G.pickBlock(f.b.id);
+        if (bid) this.addTo(bid, f.it.id, k);
       }
     });
   }
@@ -1264,7 +1166,6 @@ for (const hook of ["createSetting", "updateSetting", "deleteSetting"])
         "manhwa-sheet.gmGroups",
         `${MOD}.delta`,
         `${MOD}.tickerOn`,
-        `${MOD}.catalogPublic`,
         `${MOD}.lockedMode`,
       ].includes(st.key)
     )

@@ -1,7 +1,8 @@
 /* Sélecteur partagé par la Boutique, le Signal et les tirages du Gacha.
  * Le panier de choix vit indépendamment des pages et des filtres. */
-import { C, esc, nrm, db, entry, readShop, catIcon3d, rankColor, rarColor } from "./shop-data.js";
+import { C, esc, nrm, db, entry, readShop, shopModels, assortmentOf, catIcon3d, rankColor, rarColor } from "./shop-data.js";
 import { art, color } from "./rpg.js";
+import { department } from "./departments.js";
 import { worldNames, epochNames, places as wePlaces, worldPass, worldButton, pickWorld } from "./worlds.js";
 const { DialogV2 } = foundry.applications.api;
 const fa = i => `<i class="fa-solid ${i}" aria-hidden="true"></i>`;
@@ -10,7 +11,7 @@ const searchIndex = new WeakMap();
 const counterIndex = new WeakMap();
 
 // Ne jamais transmettre un identifiant SRC aux tirages. Les offres liées à
-// un modèle créé depuis le Catalogue conservent leur identifiant original.
+// un modèle du MJ conservent leur identifiant original.
 export const shopBlocks = () => readShop().blocks.map(b => ({
   id: b.id, name: b.name || "Rayon",
   ids: (b.items || []).filter(it => !it.tag && (it.source ? it.catalogId : it.id)).map(it => it.catalogId || it.id)
@@ -32,29 +33,61 @@ function counters(items) {
   return counts;
 }
 function categoryTree(d, type, count) {
-  return (d.cats || []).filter(c => c.type === type).map(c => {
+  return (d.cats || []).filter(c => c.type === type && count.has(type + "|" + c.name)).map(c => {
     const key = type + "|" + c.name;
     const icon = catIcon3d(type, c.name);
-    const subs = (c.subs || []).map(x => typeof x === "string" ? x : x.name);
+    const subs = (c.subs || []).map(x => typeof x === "string" ? x : x.name).filter(name => count.has(key + "|" + name));
     return `<a class="pk-tn c" data-f="${esc(key)}">${icon ? `<img src="${esc(icon)}" loading="lazy" alt="">` : fa("fa-folder")}<span>${esc(c.name)}</span><em>${count.get(key) || 0}</em></a>` +
       subs.map(name => `<a class="pk-tn s" data-f="${esc(key + "|" + name)}"><span>${esc(name)}</span><em>${count.get(key + "|" + name) || 0}</em></a>`).join("");
   }).join("");
 }
 
-export async function pickEntries({ title = "Choisir dans le Catalogue", multi = true, selected = [], blocks = true } = {}) {
+// Le choix du MJ reprend les familles de la vitrine sans modifier les fiches
+// d’origine ni les identifiants échangés avec les autres modules.
+function localChoices(scope, selected) {
+  const d = db(), types = new Map(), cats = new Map();
+  const ranks = new Set(), rarities = new Set(), groups = new Set();
+  const items = shopModels({ unlisted: scope === "stock", selected }).map(e => {
+    const group = department(e), assortment = assortmentOf(e.id);
+    types.set(group.id, group);
+    cats.set(group.id + "|" + group.sub, { type: group.id, name: group.sub });
+    ranks.add(e.rang);
+    rarities.add(e.rar);
+    groups.add(assortment);
+    return { ...e, t: group.id, cat: group.sub, sub: "", assortment };
+  });
+  const compare = new Intl.Collator("fr", { numeric: true }).compare;
+  items.sort((a, b) => types.get(a.t).order - types.get(b.t).order || compare(a.cat, b.cat) || compare(a.n, b.n));
+  return {
+    ...d, items, groups: [...groups],
+    types: [...types.values()].sort((a, b) => a.order - b.order),
+    cats: [...cats.values()].sort((a, b) => compare(a.name, b.name)),
+    ranks: d.ranks.filter(r => ranks.has(r.id)),
+    rars: d.rars.filter(r => rarities.has(r.name))
+  };
+}
+
+export async function pickEntries({ title = "Choisir des objets", multi = true, selected = [], blocks = true, scope } = {}) {
   await C.loadBase();
-  const d = db(), items = d.items || [];
-  if (!items.length) { ui.notifications.warn("Le catalogue est vide."); return null; }
-  const picked = new Set(selected || []), shelves = multi && blocks ? shopBlocks() : [];
+  const local = scope === "stock" || scope === "signal";
+  const picked = new Set(selected || []);
+  const d = local ? localChoices(scope, picked) : db();
+  const items = d.items || [];
+  if (!items.length) {
+    ui.notifications.warn(scope === "stock" ? "Tous les modèles disponibles sont déjà en rayon. Tu peux aussi ajouter un objet Foundry." : "Aucun objet disponible.");
+    return null;
+  }
+  const shelves = !local && multi && blocks ? shopBlocks() : [];
   const count = counters(items);
   const ranks = (d.ranks || []).map(r => r.id);
   const option = v => `<option>${esc(v)}</option>`;
-  const tree = `<a class="pk-tn all on" data-f="">${fa("fa-layer-group")}<span>Tout le catalogue</span><em>${items.length}</em></a>` +
-    (d.types || []).map(t => `<div class="pk-tt"><a class="pk-tn t" data-f="${esc(t.id)}" style="--tc:${esc(t.color || "#5ee0ff")}">
+  const groupLabel = local ? "Assortiment" : "Époque";
+  const tree = `<a class="pk-tn all on" data-f="">${fa("fa-layer-group")}<span>Tous les types</span><em>${items.length}</em></a>` +
+    (d.types || []).filter(t => count.has(t.id)).map(t => `<div class="pk-tt"><a class="pk-tn t" data-f="${esc(t.id)}" style="--tc:${esc(t.color || "#5ee0ff")}">
       <i class="pk-tw fa-solid fa-chevron-right"></i><span>${esc(t.label || t.name)}</span><em>${count.get(t.id) || 0}</em></a><div class="pk-tc"></div></div>`).join("");
   const card = e => `<a class="pk-card${picked.has(e.id) ? " on" : ""}" data-id="${esc(e.id)}" style="--rc:${color(rankColor(e.rang))};--rr:${color(rarColor(e.rar))}">
-    <div class="pic">${art(e)}<span class="bq-rkb"><b>${esc(e.rang)}</b></span><i class="pk-ok fa-solid fa-check"></i></div>
-    <b class="nm">${esc(e.n)}</b><small>${esc(e.cat || "")}${e.sub ? " › " + esc(e.sub) : ""}</small>
+    <div class="pic">${art(local ? entry(e.id) || e : e)}<span class="bq-rkb"><b>${esc(e.rang)}</b></span><i class="pk-ok fa-solid fa-check"></i></div>
+    <b class="nm">${esc(e.n)}</b><small>${local ? esc(e.assortment) + " · " : ""}${esc(e.cat || "")}${e.sub ? " › " + esc(e.sub) : ""}</small>
     ${e.rar ? `<em class="rar">${esc(e.rar)}</em>` : ""}</a>`;
   const content = `<div class="pk"><aside class="pk-tree">${tree}</aside><section class="pk-main">
     <div class="pk-bar">
@@ -65,7 +98,7 @@ export async function pickEntries({ title = "Choisir dans le Catalogue", multi =
     <div class="pk-bar pk-facets">
       <select aria-label="Rareté" name="rar"><option value="">Rareté</option>${(d.rars || []).map(r => option(r.name)).join("")}</select>
       ${wePlaces() ? `<span class="pk-wslot">${worldButton("", d, 'data-pk="world"')}</span>` : `<select aria-label="Monde" name="world"><option value="">Monde</option>${worldNames(d).map(option).join("")}</select>`}
-      <select aria-label="Époque" name="epoch"><option value="">Époque</option>${epochNames(d).map(option).join("")}</select>
+      <select aria-label="${groupLabel}" name="epoch"><option value="">${groupLabel}</option>${(local ? d.groups : epochNames(d)).map(option).join("")}</select>
     </div>
     <div class="pk-ranks">${ranks.map(r => `<a data-r="${esc(r)}" style="--rc:${color(rankColor(r))}">${esc(r)}</a>`).join("")}</div>
     <div class="pk-info">
@@ -125,7 +158,7 @@ export async function pickEntries({ title = "Choisir dans le Catalogue", multi =
         results = (!q && !filter && !rar && !wo && !ep && !ranks.size) ? items : items.filter(e =>
           (!type || e.t === type) && (!cat || e.cat === cat) && (!sub || e.sub === sub) &&
           (!ranks.size || ranks.has(e.rang)) && (!rar || e.rar === rar) && (!wo || worldPass(e.origin, wo)) &&
-          (!ep || e.epoch === ep) && (!q || searchFor(e).includes(q)));
+          (!ep || (local ? e.assortment : e.epoch) === ep) && (!q || searchFor(e).includes(q)));
         setShelfView(false);
         showPage(1);
       };

@@ -127,3 +127,28 @@ export function supplyArt(name, entry) {
   return bySub.get(entry.sub) || byCategory.get(entry.cat)
     || (entry.t === "armor" ? gear[11].html : entry.t === "weapon" ? sword : tools);
 }
+
+// Illustrations dédiées. Les coordonnées sont les décalages du fond en %.
+// Le prix, le nom et le classement restent modifiables sans perdre le dessin.
+export const illustrated = new Map();
+function registerArt(sheet, cells) {
+  for (const [id, x, y] of cells) illustrated.set(id, sprite(sheet, x, y));
+}
+registerArt("arsenal", [
+  ["MDV-001", 0.29, 0.05], ["MDV-013", 33.68, -0.37], ["MDV-017", 66.8, -0.35], ["MDV-212", 100.82, -0.08],
+  ["EVL-018", -0.03, 33.01], ["EVL-024", 33.36, 33.09], ["EVL-026", 67.12, 32.7], ["EVL-019", 100.08, 32.96],
+  ["MDV-014", -0.03, 66.35], ["MDV-015", 33.2, 66.48], ["MDV-029", 66.48, 66.03], ["MDV-021", 100.03, 66.29],
+  ["MDV-197", -0.03, 99.87], ["EVL-028", 32.83, 99.63], ["EVL-020", 65.84, 99.6], ["EVL-015", 100.19, 99.6]
+]);
+registerArt("remedes", [
+  ["EVL-062", -0.8, 0.2], ["EVL-009", 33, 2], ["EVL-063", 66.5, 0.3], ["EVL-067", 101.2, 0.4],
+  ["EVL-061", -0.1, 34.2], ["EVL-070", 35, 33.6], ["EVL-071", 67, 33.7], ["EVL-130", 99.75, 33.9],
+  ["EVL-064", 0, 66.45], ["EVL-126", 33.65, 65.7], ["EVL-209", 66.65, 66.7], ["MDV-003", 99.8, 66.3],
+  ["MDV-090", 0, 99.8], ["MDV-110", 33.65, 100], ["MDV-111", 65.6, 99.7], ["MDV-114", 99.6, 99.6]
+]);
+registerArt("protections", [
+  ["EVL-043", 0.32, 0.32], ["EVL-044", 33.42, 0.26], ["EVL-054", 66.68, 0.21], ["EVL-052", 99.68, 0.21],
+  ["EVL-037", 0.63, 32.63], ["EVL-040", 32.53, 32.95], ["EVL-042", 65.63, 33.11], ["EVL-039", 99.26, 33.11],
+  ["MDV-002", 0.16, 65.21], ["MDV-056", 33.16, 65.58], ["MDV-006", 65.42, 65.58], ["MDV-042", 99.11, 65.58],
+  ["MDV-183", 0.63, 99.26], ["MDV-055", 33.21, 97.89], ["MDV-053", 65.53, 98.95], ["MDV-208", 99.47, 99.26]
+]);

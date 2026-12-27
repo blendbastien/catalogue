@@ -1,5 +1,5 @@
 import { MOD, db, esc } from "./shop-data.js";
-import { worldNames, epochNames, epoIdx as weEpoIdx, worldPass } from "./worlds.js";
+import { worldNames, epochNames, epoIdx as weEpoIdx } from "./worlds.js";
 const LS = (k) => `${MOD}.ui.${k}`;
 
 const epoIdx = (n) => weEpoIdx(n, db());
@@ -39,7 +39,6 @@ const epochIndex = (n) => {
   return epochCache.get(n);
 };
 const byEpoch = (x, y) => epochIndex(x.epoch) - epochIndex(y.epoch);
-const passWE = (e, w, ep) => worldPass(e.origin, w) && (!ep || (ep === "__none" ? !e.epoch : e.epoch === ep));
 const weOpts = (cur, all, none, list) =>
   `<option value="">${all}</option>${list.map((n) => `<option value="${esc(n)}"${cur === n ? " selected" : ""}>${esc(n)}</option>`).join("")}<option value="__none"${cur === "__none" ? " selected" : ""}>${none}</option>`;
 const lsGet = (k, d) => {
@@ -57,4 +56,4 @@ const lsSet = (k, v) => {
     console.debug("last-horizon-catalogue", e);
   }
 };
-export { byWorld, byEpoch, epoIdx, lsGet, lsSet, weOpts, worldList, epochList, passWE };
+export { byWorld, byEpoch, lsGet, lsSet, weOpts, worldList, epochList };

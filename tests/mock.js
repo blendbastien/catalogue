@@ -83,7 +83,7 @@ globalThis.ui={notifications:Object.fromEntries(['info','warn','error'].map(k=>[
 globalThis.ChatMessage={getSpeaker:()=>({}),create:msg=>messages.push(msg)};
 globalThis.canvas={tokens:{controlled:[]}};
 globalThis.game={user:mock.gm?gm:player,users,items:coll([]),actors:coll([]),packs:new Map(),folders:coll([]),journal:coll([]),world:{title:'Éos'},modules:new Map([[MOD,{active:true}]]),system:{id:'manhwa-sheet',version:'1.79.0'},
-  keybindings:{register(){}},socket:{on(k,cb){sockets[k]=cb},emit(k,m){setTimeout(async()=>{let u=game.user;game.user=m.type==='req'?gm:users.get(m.to);try{await sockets[k]?.(m)}finally{game.user=u}},0)}},ready:false,
+  keybindings:{register(ns,id,binding){this[ns+"."+id]=binding}},socket:{on(k,cb){sockets[k]=cb},emit(k,m){setTimeout(async()=>{let u=game.user;game.user=m.type==='req'?gm:users.get(m.to);try{await sockets[k]?.(m)}finally{game.user=u}},0)}},ready:false,
   settings:{register(ns,k,o){registrations.set(k,o);values[k]=deepClone(o.default)},get(ns,k){return values[k]},
     async set(ns,k,v){writes.push([k,deepClone(v)]);await Promise.resolve(); values[k]=deepClone(v);registrations.get(k)?.onChange?.(values[k]);queueMicrotask(()=>Hooks.callAll('updateSetting',{key:ns+'.'+k}));return v;}}
 };
@@ -196,6 +196,5 @@ if(mock.links&&api.linkSource){
  }finally{game.user=real}
 }
 const app=api.open({tab:mock.tab});
-if(mock.compose){app.compose=true;await app.render()}
 const admin=mock.admin?G.AdminApp.open(mock.admin):null;
 Object.assign(globalThis,{api,ShopApp,G,main,db,data,app,admin,values,writes,player,gm,other,pc,notices,messages});

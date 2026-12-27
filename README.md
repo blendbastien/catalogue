@@ -1,19 +1,30 @@
-# Boutique du Système · Manhwa 5.0.0
+# Boutique du Système · Manhwa 5.1.0
 
-Pour Foundry VTT 13 et Manhwa Sheet. [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Archive 5.0.0](https://github.com/blendbastien/catalogue/releases/download/v5.0.0/last-horizon-catalogue.zip) · [Notes de version](https://github.com/blendbastien/catalogue/releases/tag/v5.0.0)
+Pour Foundry VTT 13 et Manhwa Sheet. [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Archive 5.1.0](https://github.com/blendbastien/catalogue/releases/download/v5.1.0/last-horizon-catalogue.zip) · [Notes de version](https://github.com/blendbastien/catalogue/releases/tag/v5.1.0)
 
 ## Ouvrir la boutique
 
-Sélectionnez **Boutique** dans les contrôles de scène. Les nouvelles boutiques proposent deux rayons. Le menu ☰ en haut à droite permet aussi de changer de personnage et de consulter le catalogue selon les permissions.
+Appuyez sur **Maj+B** ou cliquez sur **Boutique** dans les contrôles de pions. Ce raccourci est modifiable dans Foundry. Le menu ☰ permet de changer de personnage.
+
+1. Choisissez **Éveil** ou **Médiéval** en haut de la fenêtre.
+2. Choisissez le type à gauche. Sur une fenêtre étroite, le sélecteur se trouve sous la recherche. Les nombres correspondent aux offres que le personnage peut voir.
+3. Parcourez les groupes ou choisissez directement un sous-type. Par exemple, **Éveil → Exploration → Sacs** donne accès aux sacs de collecte. **Médiéval → Armes → Lames** donne accès aux épées et aux couteaux.
+4. La recherche couvre tous les rayons accessibles. Le menu de tri propose également le prix, le nom, le rang, le monde et l’époque.
+
+![Vue joueur des armes de l’Éveil dans la boutique](https://raw.githubusercontent.com/blendbastien/catalogue/v5.1.0/docs/boutique.webp)
+
+## Les assortiments
+
+Chaque rayon contient dix types d’objets. Les armes et armures côtoient les soins, les vivres, l’exploration, l’artisanat, la magie, les savoirs, le quotidien et les compagnons. Les types absents sont masqués.
 
 | Rayon | Rang F | Rang E | Rang D | Prix | Exemples |
 | --- | ---: | ---: | ---: | --- | --- |
 | Éveil | 173 | 32 | 11 | 2 à 298 G | Dague de givre du chasseur, boussole de faille, bento de la garde de nuit |
 | Médiéval | 173 | 29 | 14 | 2 à 264 G | Épée de fer, rondache du guet, carte des sept gués |
 
-Les deux rayons comptent chacun 216 articles. Les paliers par défaut en révèlent 173 dès le niveau Novice et la totalité au niveau Apprenti. Les 432 descriptions proposent des usages en jeu. Le MJ arbitre leurs effets narratifs. Les prix, les quantités et les capacités des sacs sont transmis à la fiche. Les illustrations sont partagées par famille d’objets.
+Les deux rayons comptent chacun 216 articles. Les paliers par défaut en révèlent 173 dès le niveau Novice et la totalité au niveau Apprenti. Les 432 descriptions proposent des usages en jeu. Le MJ arbitre leurs effets narratifs. Les prix, les quantités et les capacités des sacs sont transmis à la fiche. Cette version ajoute 48 illustrations d’armes, de protections et de soins. Certains articles d’une même famille partagent encore un dessin.
 
-**Mise à jour d’un monde existant** — Sauvegardez le monde avant la mise à jour. L’identifiant `last-horizon-catalogue` est conservé. Si la boutique est déjà enregistrée, le MJ peut ouvrir **☰ → Ajouter un assortiment**, puis choisir **Éveil** ou **Médiéval**. Chaque ajout conserve les offres en place, ignore les références retirées du catalogue et évite les doublons. Un rayon déjà installé ne sera pas rempli à nouveau si vous en retirez des articles. Une nouvelle boutique utilise les deux rayons par défaut. Aucun import en masse dans les objets du monde.
+**Mise à jour d’un monde existant** — Sauvegardez le monde avant la mise à jour. L’identifiant `last-horizon-catalogue` est conservé. Si la boutique est déjà enregistrée, le MJ peut ouvrir **☰ → Ajouter un assortiment**, puis choisir **Éveil** ou **Médiéval**. Chaque ajout conserve les offres en place, ignore les références retirées et évite les doublons. Un rayon déjà installé ne sera pas rempli à nouveau si vous en retirez des articles. Une nouvelle boutique utilise les deux rayons par défaut. Aucun import en masse dans les objets du monde.
 
 ## Acheter
 
@@ -21,7 +32,7 @@ Les deux rayons comptent chacun 216 articles. Les paliers par défaut en révèl
 2. Sélectionnez une carte pour examiner l’objet et ajuster la quantité. **Détails** ouvre sa fiche complète. Sur écran étroit, le panneau se superpose à la grille.
 3. Choisissez **Acheter** pour la sélection ou **Au panier** pour regrouper des achats dans plusieurs rayons. Le changement de personnage vide le panier.
 
-Un MJ doit être connecté. La compétence demandée par défaut est **Accès à la Boutique**. Le MJ peut modifier ou vider ce champ dans les réglages du module. Les prix, stocks, droits et limites sont vérifiés sur le poste du MJ avant la livraison. Le catalogue complet reste une vue de consultation pour les joueurs.
+Un MJ doit être connecté. La compétence demandée par défaut est **Accès à la Boutique**. Le MJ peut modifier ou vider ce champ dans les réglages du module. Les prix, stocks, droits et limites sont vérifiés sur le poste du MJ avant la livraison.
 
 ## Gérer les offres
 
@@ -29,14 +40,17 @@ Un MJ doit être connecté. La compétence demandée par défaut est **Accès à
 - **Lier un objet** ou un glisser-déposer permet de proposer un objet du monde ou du compendium. Le joueur reçoit son propre exemplaire.
 - **Offre** règle le prix local des objets liés, les remises, le stock et les limites. Les assortiments de départ ont un stock illimité tant que le MJ ne fixe pas de quantité.
 - **Modifier le rayon** règle le public, la visibilité et les promotions. **Gestion** ouvre les outils du MJ, dont le journal des achats.
-- **☰ → Composer** permet de répartir les articles dans les rayons. **Actualiser les liens** relit les modèles.
+- Dans **Gestion**, filtrez le stock par rayon, type d’objet ou état de l’offre. **Modèles** permet de remettre en vente les articles disponibles des deux assortiments et ceux créés par le MJ.
+- Utilisez **Détails → Déplacer** ou faites glisser une carte sur un autre onglet de rayon. L’offre conserve sa clé, son stock et ses limites. Le menu ☰ permet de réapprovisionner et de réordonner les rayons. **Actualiser les liens** relit les modèles.
 - La commande **Créer dans Objets** conserve la clé de l’offre. Les anciens achats et les exemplaires détenus par les personnages restent indépendants des modèles.
 
-Pour revenir à la version précédente, réinstallez le [manifeste 4.1.0](https://github.com/blendbastien/catalogue/releases/download/v4.1.0/module.json) et restaurez la sauvegarde préalable. La version 4.1.0 ne connaît pas les identifiants des nouveaux assortiments.
+Les écrans Catalogue et Composer ont été retirés. Les anciens raccourcis du catalogue mènent à la boutique. Les offres déjà enregistrées sont classées automatiquement à l’affichage. Les références utilisées par d’autres modules restent disponibles via l’API.
+
+Pour revenir à la version précédente, réinstallez le [manifeste 5.0.0](https://github.com/blendbastien/catalogue/releases/download/v5.0.0/module.json) et restaurez la sauvegarde préalable.
 
 ## Vérifications
 
-Les tests du dépôt simulent les services Foundry dans Chromium avec le catalogue du module. Ils couvrent les achats, les retours arrière, les sources Foundry, les filtres, les contrôles d’accès, les deux assortiments et les dimensions de fenêtre. La validation en partie multijoueur sur Forge reste distincte.
+Les tests du dépôt simulent les services Foundry dans Chromium avec les objets du module. Ils couvrent les achats, les retours arrière, les sources Foundry, les filtres, les contrôles d’accès, les deux assortiments et les dimensions de fenêtre. La validation en partie multijoueur sur Forge reste distincte.
 
 Avec Python 3.10+ et Playwright pour Python, depuis la racine du dépôt, lancez les tests avec les commandes suivantes.
 

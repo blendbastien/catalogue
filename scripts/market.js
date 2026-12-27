@@ -1,12 +1,12 @@
-/* Vitrine. La liste est limitée aux offres déjà autorisées par le MJ.
- * Le panier et les fiches du Catalogue partagent les mêmes devis et contrôles. */
+/* Le classement part exclusivement des offres visibles par le personnage. */
+import { department } from "./departments.js";
 import { action, art, gold, tagEntry, tone } from "./rpg.js";
-import { MOD, esc, nrm, cur, fmtFull, db, myActors, unitPrice, dealLabel, basePrice } from "./shop-data.js";
+import { MOD, esc, nrm, cur, fmtFull, myActors, unitPrice, dealLabel, basePrice } from "./shop-data.js";
 import { worldPass } from "./worlds.js";
 import { worldItemLabel } from "./sources.js";
 import { collections } from "./collections.js";
 
-const pageSize = 9;
+export const batchSize = 60;
 const glyphs = {
   star: "M12 1l2.2 8.8L23 12l-8.8 2.2L12 23l-2.2-8.8L1 12l8.8-2.2Z M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
   tower: "M3 21h18M5 21V10L3 8V3h4v3h3V3h4v3h3V3h4v5l-2 2v11M10 21v-5a2 2 0 0 1 4 0v5",
@@ -15,12 +15,21 @@ const glyphs = {
     "M2 7h3m5 0h12M2 17h12m5 0h3M5 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0m9 10a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0",
   search: "M17 10a7 7 0 1 0-14 0 7 7 0 1 0 14 0M15 15l6 6",
   cart: "M2 3h3l3 13h11l3-9H6M10 20a1 1 0 1 1-2 0 1 1 0 1 1 2 0m9 0a1 1 0 1 1-2 0 1 1 0 1 1 2 0",
-  back: "M15 5l-7 7 7 7",
-  next: "M9 5l7 7-7 7",
   close: "M5 5l14 14m0-14L5 19",
   info: "M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M12 11v6M12 7v.5",
   bag: "M3 8h18v13H3zM8 11V7a4 4 0 0 1 8 0v4",
-  book: "M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15",
+  weapon: "M3 21l5-5m-4-4 8 8m-6-6L17 3l4-1-1 5L10 18M12 12l5-5M2 19l3 3",
+  armor: "M12 2c2 2 6 3 9 3v6c0 5-6 10-9 11-3-1-9-6-9-11V5c3 0 7-1 9-3Zm0 5v10M8 11h8",
+  care: "M9 3h6m-5 0v5a7 7 0 1 0 4 0V3m-8 9h12m-6 2v4m-2-2h4",
+  food: "M12 9c-9-6-13 6-4 12l4-1 4 1c9-6 5-18-4-12Zm0 0Q11 3 7 3m6 3q0-5 6-4-1 5-6 4Z",
+  travel: "M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0Zm-5-4-3 5-5 3 3-5Zm-4-7v3m0 16v3",
+  craft: "M5 6l4-4 9 3-3 3 3 3 2-1 2 3-5 5-3-2 1-2-3-3-9 10-2-2 9-10-2-2Z",
+  magic: "M12 2l7 6-7 14L5 8Zm-7 6h14m-7-6L9 8l3 14 3-14-3-6M2 13l4 6m16-6-4 6",
+  knowledge: "M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15M6 9l2 .5M6 13l2 .5",
+  life: "M2 11 12 3l10 8M5 10v11h14V10m-9 11v-7h4v7",
+  companion:
+    "M6 16q6-10 12 0c3 6-2 5-6 4-4 1-9 2-6-4ZM3 8a1.5 2 0 1 0 .1 0M9 3a1.5 2 0 1 0 .1 0M15 3a1.5 2 0 1 0 .1 0M21 8a1.5 2 0 1 0 .1 0",
+  more: "M5 9l7 7 7-7",
 };
 const icon = (k) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${glyphs[k]}"/></svg>`;
@@ -29,7 +38,7 @@ const button = (a, glyph, label, attrs = "", show = false) =>
 const opt = (key, label, now) =>
   `<option value="${esc(key)}"${key === now ? " selected" : ""}>${esc(label)}</option>`;
 const by = [
-  ["default", "Sélection"],
+  ["default", "Par famille"],
   ["priceA", "Prix croissant"],
   ["priceD", "Prix décroissant"],
   ["name", "Nom"],
@@ -43,11 +52,13 @@ function matches({ it, e }, block, shop, f, q, balance) {
   if (it.tag) e = tagEntry(shop.tags.find((t) => t.id === it.tag));
   if (!e) return false;
   if (q) {
-    if (!terms.has(e)) terms.set(e, nrm([e.n, e.cat, e.sub, e.origin, e.epoch, e.id, e.desc].join(" ")));
+    if (!terms.has(e)) {
+      const { label, sub } = department(e);
+      terms.set(e, nrm([e.n, e.cat, e.sub, label, sub, e.origin, e.epoch, e.id, e.desc].join(" ")));
+    }
     if (!terms.get(e).includes(q)) return false;
   }
   return (
-    (!f.type || e.t === f.type) &&
     (!f.ranks.length || f.ranks.includes(e.rang)) &&
     (!f.rar || e.rar === f.rar) &&
     worldPass(e.origin, f.world) &&
@@ -58,7 +69,7 @@ function matches({ it, e }, block, shop, f, q, balance) {
 
 function collect(app, { s, buyer, list, balance }) {
   const q = nrm(app.q);
-  const filtered = q || app.fCount(false);
+  const filtered = q || app.fCount();
   const shelves = filtered
     ? list.map(({ b, items, lock }) => ({
         b,
@@ -68,20 +79,46 @@ function collect(app, { s, buyer, list, balance }) {
     : list;
   let section = shelves.find((x) => x.b.id === app.aisle);
   if (!section || (filtered && !section.items.length)) {
-    section = shelves.find((x) => x.items.length && !x.lock) || section || shelves[0];
+    section =
+      shelves.find((x) => x.items.length && !x.lock) ||
+      shelves.find((x) => x.items.length) ||
+      section ||
+      shelves[0];
   }
   const b = section?.b;
   app.aisle = b?.id || "";
-  const sorted = !b ? [] : app.sortItems(section.items, b);
-  const count = sorted.length;
-  const pages = Math.max(1, Math.ceil(count / pageSize));
+  const groups = new Map();
+  for (const x of section?.items || []) {
+    const kind = department(x.it.tag ? { privilege: true } : x.e);
+    let group = groups.get(kind.id);
+    if (!group) {
+      group = { id: kind.id, label: kind.label, order: kind.order, count: 0, subs: new Map() };
+      groups.set(kind.id, group);
+    }
+    group.count++;
+    if (!group.subs.has(kind.sub)) group.subs.set(kind.sub, []);
+    group.subs.get(kind.sub).push(x);
+    if (app.seek && app.focused === "o:" + x.it.k) {
+      app.dept = kind.id;
+      app.sub = kind.sub;
+      app.reveal = true;
+    }
+  }
+  const departments = [...groups.values()].sort((a, b) => a.order - b.order);
+  const active = groups.get(app.dept) || departments[0];
+  const subs = active?.subs || new Map();
+  if (active) app.dept = active.id;
+  if (!subs.has(app.sub)) app.sub = "";
+  const sequence = app.sub ? subs.get(app.sub) : [...subs.values()].flat();
+  const sorted = sequence.length ? app.sortItems(sequence, b) : [];
+  // Au-delà des assortiments standard, afficher progressivement les très grands rayons MJ.
+  if (app._resetScroll || !app.limit) app.limit = batchSize;
   if (app.seek) {
-    const pos = sorted.findIndex((x) => "o:" + x.it.k === app.focused);
-    if (pos >= 0) app.page = Math.floor(pos / pageSize);
+    const pos = sorted.findIndex((x) => app.focused === "o:" + x.it.k);
+    app.limit = Math.max(pos + 1, app.limit);
     app.seek = false;
   }
-  const page = (app.page = Math.max(0, Math.min(pages - 1, app.page)));
-  const rows = sorted.slice(page * pageSize, (page + 1) * pageSize).map((x) => {
+  const rows = sorted.slice(0, app.limit).map((x) => {
     const row = app.onSale.get(x.it.k) || app.offer(x, b, s, buyer);
     app.liveRows.set(row.ref, row);
     app.onSale.set(x.it.k, row);
@@ -94,37 +131,54 @@ function collect(app, { s, buyer, list, balance }) {
     if (["detail", "spot"].includes(app.drawer)) app.drawer = "";
   }
   app.selectRow = selected;
-  return { shelves, b, rows, page, pages, count, filtered };
+  return { shelves, b, rows, departments, subs, active, more: sorted.length > rows.length, filtered };
 }
 
 function card({ it, ref, e, price, block, reason }, focus) {
   const label = [e.n, fmtFull(price) + " " + cur(), reason].filter(Boolean).join(" · ");
   const stock = it.stock != null && it.stock !== "" ? "× " + fmtFull(it.stock) : "";
   const diff = basePrice(it) - price;
-  return `<button type="button" class="mk-tile or-item" data-b="${esc(block.id)}" data-k="${esc(it.k)}"
+  return `<button type="button" class="mk-tile or-item" ${game.user.isGM ? 'draggable="true"' : ""} data-b="${esc(block.id)}" data-k="${esc(it.k)}"
     data-ref="${esc(ref)}" style="${tone(e)}" aria-label="${esc(label)}" title="${esc(label)}" aria-pressed="${focus === ref}">
     ${e.rang ? `<b class="mk-rank">${esc(e.rang)}</b>` : ""}
     ${reason || diff > 0 || stock ? `<small class="mk-badge">${esc(reason || (diff > 0 ? "−" + Math.round((100 * diff) / basePrice(it)) + " %" : stock))}</small>` : ""}
-    <span class="mk-art">${art(e)}</span>
+    <span class="mk-art">${art(e, it.catalogId)}</span>
     <span class="mk-label">${esc(e.n)}</span>${gold(price)}
   </button>`;
 }
 
-function pagination({ page, pages, count }) {
-  const first = Math.max(0, Math.min(page - 2, pages - 5));
-  const numbers = Array.from({ length: Math.min(pages, 5) }, (_, i) => i + first);
-  return `<footer class="mk-pager"><span>${fmtFull(count)} article${count === 1 ? "" : "s"}</span>
-    ${
-      pages > 1
-        ? `<nav aria-label="Pages">
-      ${button("page", "back", "Page précédente", `data-v="${page - 1}" ${page ? "" : "disabled"}`)}
-      ${numbers.map((i) => `<button type="button" data-a="page" data-v="${i}" aria-current="${page === i ? "page" : "false"}">${i + 1}</button>`).join("")}
-      ${button("page", "next", "Page suivante", `data-v="${page + 1}" ${page === pages - 1 ? "disabled" : ""}`)}
-    </nav>`
-        : ""
+function categories(app, { departments, active }) {
+  if (!active) return "";
+  return `<nav class="mk-types" aria-label="Types d’objets" data-scroll="types">
+    <h3>Types d’objets</h3>
+    ${departments
+      .map(
+        ({
+          id,
+          count,
+          label,
+        }) => `<button type="button" data-a="department" data-v="${id}" aria-pressed="${id === app.dept}">
+    ${icon(glyphs[id] ? id : "star")}<span>${esc(label)}</span><small>${fmtFull(count)}</small></button>`,
+      )
+      .join("")}
+  </nav>`;
+}
+
+function gallery(app, { rows, subs, more }) {
+  const grouped = !app.sub && app.f.sort === "default";
+  let previous;
+  let html = "";
+  for (const r of rows) {
+    if (grouped) {
+      const { sub } = department(r.it.tag ? { privilege: true } : r.e);
+      if (sub !== previous) {
+        html += `<h3><span>${esc(sub)}</span><small>${subs.get(sub)?.length}</small></h3>`;
+        previous = sub;
+      }
     }
-    <span>${page + 1} / ${pages}</span>
-  </footer>`;
+    html += card(r, app.focused);
+  }
+  return `<div class="mk-grid" data-scroll="shop">${html}${more ? button("more", "more", "Afficher la suite", "", true) : ""}</div>`;
 }
 
 function rails({ shelves, b, filtered }) {
@@ -140,14 +194,14 @@ function rails({ shelves, b, filtered }) {
         "aisle",
         b.id === "tlh-medieval" ? "tower" : "star",
         b.name,
-        `data-v="${esc(b.id)}" aria-pressed="${b.id === active}" ${filtered && !items.length ? "disabled" : ""}`,
+        `class="or-block" data-b="${esc(b.id)}" data-v="${esc(b.id)}" aria-pressed="${b.id === active}" ${filtered && !items.length ? "disabled" : ""}`,
         true,
       ),
     )
     .join("");
 }
 
-function menu(app, { s, a, buyer, gm, pub, owns, list }) {
+function menu(app, { s, a, buyer, gm, owns, list }) {
   const presets = collections.filter((c) => !s.blocks.some((b) => b.id === "tlh-" + c.id));
   const choices = list
     .map(({ b, items }) => app.rail("aisle", b.id, b.name, b.hidden ? "eye-slash" : "box", items.length, app.aisle))
@@ -162,32 +216,41 @@ function menu(app, { s, a, buyer, gm, pub, owns, list }) {
         ? `${presets.length ? "<h3>Ajouter un assortiment</h3>" : ""}
       ${presets.map((c) => action("preset", "plus", c.name + " · " + c.rows.length + " articles", `data-v="${c.id}"`)).join("")}
       <h3>Outils du MJ</h3>
-      ${action("admin", "sliders", "Gestion")}${action("newBlock", "plus", "Nouveau rayon")}${action("compose", "layer-group", "Composer")}
-      ${action("sync", "arrows-rotate", "Actualiser les liens")}`
+      ${action("admin", "sliders", "Gestion")}${action("newBlock", "plus", "Nouveau rayon")}
+      ${action("sync", "arrows-rotate", "Actualiser les liens")}
+      ${
+        app.aisle
+          ? `<h3>Rayon actif · ${esc(s.blocks.find((b) => b.id === app.aisle)?.name)}</h3>
+      ${action("restockB", "boxes-stacked", "Réapprovisionner")}
+      ${s.blocks[0]?.id !== app.aisle ? action("upBlock", "arrow-up", "Monter le rayon") : ""}
+      ${action("delBlock", "trash", "Supprimer le rayon")}`
+          : ""
+      }`
         : ""
     }
     ${owns ? action("tab", "bag-shopping", "Inventaire", 'data-v="pack"') : ""}
-    ${pub ? action("tab", "book-open", "Catalogue", 'data-v="cat"') : ""}
   </aside>`;
 }
 
 export function storefront(app, context) {
-  const { gm, buyer, balance, cartN, owns, pub, s } = context;
+  const { gm, buyer, balance, cartN, owns, s } = context;
   const view = collect(app, context);
   const { b, rows, filtered } = view;
-  const filters = app.fCount(false);
-  const types = new Set();
-  for (const { items } of context.list) for (const { e } of items) if (e?.t) types.add(e.t);
+  const filters = app.fCount();
+  const { departments, active, subs } = view;
   const tools = `<div class="mk-tools">
-    <label>${icon("search")}<input type="search" data-k="q" aria-label="Recherche" placeholder="Rechercher un objet…" value="${esc(app.q)}"></label>
-    <select data-k="fType" aria-label="Type d’objet">${opt("", "Tous les types", app.f.type)}${db()
-      .types.filter((t) => types.has(t.id) || t.id === app.f.type)
-      .map((t) => opt(t.id, t.name, app.f.type))
-      .join("")}</select>
+    <label>${icon("search")}<input type="search" data-k="q" aria-label="Recherche dans tous les rayons" placeholder="Rechercher un objet…" value="${esc(app.q)}"></label>
     <select data-k="fSort" aria-label="Trier par">${by.map(([k, l]) => opt(k, l, app.f.sort)).join("")}</select>
     ${button("find", "filter", "Filtres", `aria-pressed="${!!filters}"`)}
     ${filtered ? button("reset", "close", "Effacer les filtres") : ""}
   </div>`;
+  const heading = active
+    ? `<div class="mk-heading">
+      <h2>${esc(active.label)} <small>${fmtFull(active.count)}</small></h2>
+      <select data-k="department" aria-label="Type d’objet">${departments.map((d) => opt(d.id, d.label + " (" + d.count + ")", app.dept)).join("")}</select>
+      <select data-k="sub" aria-label="Sous-type d’objet">${opt("", "Tous les sous-types", app.sub)}${[...subs].map(([sub, offers]) => opt(sub, sub + " (" + offers.length + ")", app.sub)).join("")}</select>
+    </div>`
+    : "";
   const prompt = filtered ? "Aucun résultat" : b ? "Rayon vide" : "Aucun rayon disponible";
   const gmTools = gm
     ? `<footer class="mk-gm" data-b="${esc(b?.id)}">
@@ -215,17 +278,17 @@ export function storefront(app, context) {
         }
         ${buyer ? gold(balance, true) : ""}
         ${owns ? button("tab", "bag", "Inventaire", 'data-v="pack"') : ""}
-        ${pub ? button("tab", "book", "Catalogue", 'data-v="cat"') : ""}
         ${buyer && app.shoppingAllowed ? button("cart", "cart", "Panier" + (cartN ? " · " + cartN : ""), `aria-pressed="${app.drawer === "cart"}"`, true) : ""}
         ${button("menu", "menu", "Menu et rayons", `aria-expanded="${app.drawer === "nav"}"`)}
       </div>
     </header>
     <main class="mk-body or-block" ${b ? `data-b="${esc(b.id)}"` : ""}>
+      ${categories(app, view)}
       <section class="mk-list">
-        ${tools}
+        ${tools}${heading}
         ${
           rows.length
-            ? `<div class="mk-grid" data-scroll="shop">${rows.map((r) => card(r, app.focused)).join("")}</div>${pagination(view)}`
+            ? gallery(app, view)
             : `<div class="mk-empty"><h2>${prompt}</h2>${filtered ? action("reset", "rotate-left", "Tout afficher") : gm ? button("menu", "menu", "Gérer les rayons", "", true) : ""}</div>`
         }
         ${gmTools}
@@ -249,7 +312,7 @@ export function spotlight(app, row) {
   const old = basePrice(it);
   return `<div class="mk-focus" style="${tone(e)}" data-b="${esc(block.id)}" data-k="${esc(it.k)}">
     <div class="mk-reading" data-scroll="preview">
-      <div class="mk-show"><div class="mk-art">${art(e)}</div></div>
+      <div class="mk-show"><div class="mk-art">${art(e, it.catalogId)}</div></div>
       <div class="mk-copy">
         <small>${esc([e.rang && "Rang " + e.rang, e.rar, e.sub || e.cat].filter(Boolean).join("   ·   "))}</small>
         <h2>${esc(e.n)}</h2>

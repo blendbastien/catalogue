@@ -1,9 +1,10 @@
 import { worldItem, worldItemLabel, catalogOffer } from "./sources.js";
-/* Boutique 4.0 — outils du MJ : rayons, offres, objets du catalogue, et la fenêtre « Gestion de la Boutique »
+/* Boutique 4.0 — outils du MJ : rayons, offres, modèles d’objets, et la fenêtre « Gestion de la Boutique »
  * (personnages, étiquettes, groupes, niveaux, historique, contrôle des prix, bandeau, options, Signal Quotidien). */
-import { picOrIcon, gmShared, suiteSeasons, hasShopSkill, unitPrice, totalPrice, basePrice } from "./shop-data.js";
-import { MOD, C, esc, nrm, uid, fmtFull, fmtShort, money, shop, editShop, shopOf, levelOf, setLevel, setTags, tagsOf, entry, db, cur, rankColor, rarColor, findItem, blocksWith, shopLog, undo, anomalies, GRID_DEFAULT, TAG_RARITY, LEVELS_DEFAULT, dealLabel } from "./shop-data.js";
+import { readShop, shopModels, picOrIcon, gmShared, suiteSeasons, hasShopSkill, unitPrice, totalPrice, basePrice } from "./shop-data.js";
+import { MOD, C, esc, nrm, uid, fmtFull, fmtShort, money, shop, editShop, shopOf, levelOf, setLevel, setTags, tagsOf, entry, db, cur, rankColor, rarColor, findItem, shopLog, undo, anomalies, GRID_DEFAULT, TAG_RARITY, LEVELS_DEFAULT, dealLabel } from "./shop-data.js";
 import { THEMES } from "./themes.js";
+import { department } from "./departments.js";
 import { art, color } from "./rpg.js";
 import { BASE, SCOPES, tickerCfg, saveTicker, newMsg } from "./ticker.js";
 import { signalCfg, editSignal, newCycle, cycleMembers, advance, frieze } from "./signal.js";
@@ -74,8 +75,17 @@ export async function editBlock(bid) {
   });
   return saved ? id : null;
 }
-export async function pickBlock() { const s = shop(); if (!s.blocks.length) { ui.notifications.warn("Crée d'abord un rayon."); return null; }
-  const r = await form("Ajouter à un rayon", `<label>Rayon<select name="b">${s.blocks.map(b => opt(b.id, b.name)).join("")}</select></label>`, { width: 380, ok: "Ajouter", icon: "fa-solid fa-plus" }); return r?.b || null; }
+export async function pickBlock(fromId) {
+  const choices = shop().blocks.filter(b => b.id !== fromId);
+  if (!choices.length) {
+    ui.notifications.warn(fromId ? "Crée un autre rayon pour déplacer cette offre." : "Crée d’abord un rayon.");
+    return null;
+  }
+  const r = await form(fromId ? "Déplacer l’offre" : "Ajouter à un rayon",
+    `<label>Rayon<select name="b">${choices.map(b => opt(b.id, b.name)).join("")}</select></label>`,
+    { width: 380, ok: fromId ? "Déplacer" : "Ajouter", icon: fromId ? "fa-solid fa-right-left" : "fa-solid fa-plus" });
+  return r?.b || null;
+}
 
 /* ── offre ── */
 export async function editOffer(k) {
@@ -96,7 +106,7 @@ export async function editOffer(k) {
     <div class="bqm-offer-name"><b>${esc(name)}</b><small>${esc(b.name)}${b.promo?.on ? ` · Rayon à −${pct(b.promo.pct)} %` : ""}</small></div>
     ${it.tag ? price(it.price, "Prix de l’étiquette") : e?.direct ? price(it.price, `Prix dans cette offre (${esc(cur())})`, e.price ? `Prix de la fiche · ${fmtFull(e.price)}` : "Prix à préciser") : ""}
     ${e?.direct ? e.price ? "<small>Le prix de l’offre laisse la fiche d’origine intacte. Vide ce champ pour suivre le prix de la fiche.</small>" :
-      "<small>La fiche ne précise aucun prix. Saisis un montant, même 0 pour un don. Si le champ reste vide, l’offre sera suspendue.</small>" : e ? `<small>Prix du catalogue · ${money(e.price,cur())}</small>` : ""}
+      "<small>La fiche ne précise aucun prix. Saisis un montant, même 0 pour un don. Si le champ reste vide, l’offre sera suspendue.</small>" : e ? `<small>Prix de référence · ${money(e.price,cur())}</small>` : ""}
     <div class="r3"><label>Stock disponible<input type="number" name="stock" min="0" placeholder="Illimité" value="${esc(it.stock ?? "")}"></label>
       <label>Stock après réassort<input type="number" name="max" min="0" placeholder="Aucun" value="${esc(it.max ?? "")}"></label>
       <label>Limite par personnage<input type="number" name="limit" min="0" placeholder="Sans limite" value="${Number(it.limit) || ""}"></label></div>
@@ -136,13 +146,13 @@ export async function editOffer(k) {
   });
 }
 
-/* ── objet du catalogue (le prix changé ici change partout) ── */
+/* ── modèle d’objet (le prix changé ici change partout) ── */
 export async function editEntry(id) {
   const e = entry(id); if (!e) return;
   if (e.direct) return (await import("./sources.js")).openSource(e);
   const d = db();
-  const content = `<div class="bq-f"><small>Les changements de cette fiche s’appliquent à toutes les offres du catalogue.</small><div class="r2"><label>Nom<input name="n" value="${esc(e.n)}"></label><label>Prix (${esc(cur())})<input type="number" name="price" min="0" value="${Number(e.price) || 0}"></label></div>
-    <div class="r3"><label>Rang<select name="rang">${(d.ranks || []).map(r => opt(r.id, r.id, e.rang === r.id)).join("")}</select></label><label>Rareté<select name="rar">${(d.rars || []).map(r => opt(r.name, r.name, e.rar === r.name)).join("")}</select></label><label>Stock du catalogue<input type="number" name="stock" min="0" value="${esc(e.stock ?? "")}"></label></div>
+  const content = `<div class="bq-f"><small>Les changements de cette fiche s’appliquent à toutes les offres de cet article.</small><div class="r2"><label>Nom<input name="n" value="${esc(e.n)}"></label><label>Prix (${esc(cur())})<input type="number" name="price" min="0" value="${Number(e.price) || 0}"></label></div>
+    <div class="r3"><label>Rang<select name="rang">${(d.ranks || []).map(r => opt(r.id, r.id, e.rang === r.id)).join("")}</select></label><label>Rareté<select name="rar">${(d.rars || []).map(r => opt(r.name, r.name, e.rar === r.name)).join("")}</select></label><label>Stock de référence<input type="number" name="stock" min="0" value="${esc(e.stock ?? "")}"></label></div>
     <label>Description<textarea name="desc" rows="3">${esc(e.desc || "")}</textarea></label><label>Lore (facultatif)<textarea name="lore" rows="3">${esc(e.lore || "")}</textarea></label>
     <label>Image (facultatif)<input name="img" value="${esc(e.img || "")}" placeholder="chemin ou URL"></label></div>`;
   const r = await form(`Objet — ${e.n}`, content, { width: 620 }); if (!r) return;
@@ -167,6 +177,9 @@ const gmButton = (action, icon, label, cls = "", iconOnly = false) =>
   `<button type="button" class="bq-b ${cls}" data-a="${action}"${iconOnly ? ` aria-label="${esc(label)}" data-tooltip="${esc(label)}"` : ""}><i class="fa-solid fa-${icon}" aria-hidden="true"></i>${iconOnly ? "" : esc(label)}</button>`;
 const soldOut = it => it.stock != null && it.stock !== "" && Number(it.stock) <= 0;
 const STOCK_PAGE = 60;
+const stockCompare = new Intl.Collator("fr", { numeric: true }).compare;
+const orderStock = (a, b) => a.kind.order - b.kind.order ||
+  stockCompare(a.kind.sub, b.kind.sub) || stockCompare(a.name, b.name);
 
 export class AdminApp extends ApplicationV2 {
   static DEFAULT_OPTIONS = { id: "lh-shop-admin", classes: ["bq-app", "bq-admin"], window: { title: "Gestion de la boutique", icon: "fa-solid fa-scale-balanced", resizable: true }, position: { width: 1030, height: 720 } };
@@ -180,7 +193,7 @@ export class AdminApp extends ApplicationV2 {
   constructor(o) {
     super(o);
     this.tab = "stock"; this.logUser = ""; this.tq = ""; this.tsc = "";
-    this.stockQuery = ""; this.stockBlock = ""; this.stockStatus = ""; this.stockLimit = STOCK_PAGE;
+    this.stockQuery = ""; this.stockBlock = ""; this.stockType = ""; this.stockStatus = ""; this.stockLimit = STOCK_PAGE;
   }
   async _renderHTML() {
     if (!game.user.isGM) return "";
@@ -227,19 +240,49 @@ export class AdminApp extends ApplicationV2 {
     root.querySelector("[data-stock-search]")?.addEventListener("input", ev => {
       this.stockQuery = ev.target.value;
       this.stockLimit = STOCK_PAGE;
-      root.querySelector(".bqm-shelves").innerHTML = this.shelves(shop());
+      root.querySelector(".bqm-shelves").innerHTML = this.shelves(readShop());
       root.querySelector(".bq-abody").scrollTop = 0;
     });
     const gg = root.querySelector("[data-gg-root]");
     if (gg) globalThis.MANHWA?.gmGroups?.bindCards(gg, () => this.render());
   }
 
+  // Tri en lecture seule. La saisie dans la recherche réutilise cet index
+  // tant que ni les offres, ni les modèles, ni les étiquettes ne changent.
+  stockRows(s) {
+    const models = db(), last = this._stockIndex;
+    if (last?.blocks === s.blocks && last.tags === s.tags && last.models === models) return last.sections;
+    const tags = new Map(s.tags.map(t => [t.id, t]));
+    const sections = s.blocks.map(b => {
+      const rows = (b.items || []).map(it => {
+        const e = it.tag ? null : entry(it.id);
+        const tag = tags.get(it.tag);
+        const kind = department(it.tag ? { privilege: true } : e);
+        const name = tag?.name || e?.n || it.id || "Offre sans nom";
+        const missing = it.tag ? !tag : !e || e.missing || e.noPrice;
+        return { it, e, tag, kind, name, missing };
+      });
+      return { b, rows: rows.sort(orderStock) };
+    });
+    this._stockIndex = { blocks: s.blocks, tags: s.tags, models, sections };
+    return sections;
+  }
+
   t_stock() {
-    const s = shop();
+    const s = readShop();
     const items = s.blocks.flatMap(b => b.items || []);
     if (!s.blocks.length) return `<div class="bqm-empty"><i class="fa-solid fa-store"></i>
-      <b>Ta première vitrine</b><p>Crée un rayon, puis ajoute des objets de Foundry ou du catalogue. Chaque rayon peut avoir son propre public et sa promotion.</p></div>`;
+      <b>Ta première vitrine</b><p>Crée un rayon, puis ajoute des objets Foundry ou choisis des modèles. Chaque rayon peut avoir son propre public et sa promotion.</p></div>`;
+    this.modelsAvailable = !!shopModels({ unlisted: true }).length;
     if (!s.blocks.some(b => b.id === this.stockBlock)) this.stockBlock = "";
+    const types = new Map();
+    for (const { b, rows } of this.stockRows(s)) {
+      if (this.stockBlock && this.stockBlock !== b.id) continue;
+      for (const { kind } of rows) types.set(kind.id, kind);
+    }
+    if (!types.has(this.stockType)) this.stockType = "";
+    const typeOptions = [...types.values()].sort((a, b) => a.order - b.order)
+      .map(t => opt(t.id, t.label, t.id === this.stockType)).join("");
     const status = (k, label) => opt(k, label, k === this.stockStatus);
     return `<div class="bqm-summary"><span><b>${s.blocks.length}</b> rayon${s.blocks.length > 1 ? "s" : ""}</span>
       <span><b>${items.length}</b> offre${items.length > 1 ? "s" : ""}</span>
@@ -248,55 +291,58 @@ export class AdminApp extends ApplicationV2 {
     </div><div class="bqm-filter">
       <label><i class="fa-solid fa-magnifying-glass"></i><input aria-label="Rechercher une offre" data-stock-search type="search" value="${esc(this.stockQuery)}" placeholder="Objet, catégorie, rayon…"></label>
       <select aria-label="Rayon" data-a="stockBlock">${opt("", "Tous les rayons", !this.stockBlock)}${s.blocks.map(b => opt(b.id, b.name, b.id === this.stockBlock)).join("")}</select>
+      <select aria-label="Type d’objet" data-a="stockType">${opt("", "Tous les types", !this.stockType)}${typeOptions}</select>
       <select aria-label="Filtrer les offres" data-a="stockStatus">${status("", "Toutes les offres")}${status("direct", "Liées à Foundry")}${status("out", "En rupture")}${status("missing", "Sources à vérifier")}${status("sale", "En promotion")}</select>
     </div><div class="bqm-shelves">${this.shelves(s)}</div>`;
   }
   shelves(s) {
     const q = nrm(this.stockQuery), status = this.stockStatus;
     let left = this.stockLimit, count = 0;
-    const tags = new Map(s.tags.map(t => [t.id, t]));
     const out = [];
-    for (const b of s.blocks) {
+    for (const { b, rows: offers } of this.stockRows(s)) {
       if (this.stockBlock && this.stockBlock !== b.id) continue;
       const rows = [];
-      for (const it of b.items || []) {
-        const e = it.tag ? null : entry(it.id);
-        const tag = tags.get(it.tag);
-        const missing = it.tag ? !tag : !e || e.missing || e.noPrice;
-        const name = tag?.name || e?.n || it.id || "Offre sans nom";
-        if (q && !nrm([name, b.name, e?.cat, e?.sub, it.id].join(" ")).includes(q)) continue;
+      let previous;
+      for (const row of offers) {
+        const { it, e, tag, kind, name, missing } = row;
+        if (this.stockType && kind.id !== this.stockType) continue;
+        if (q && !(row.search ??= nrm([name, b.name, kind.label, kind.sub, e?.cat, e?.sub, it.id].join(" "))).includes(q)) continue;
         if (status === "out" && !soldOut(it) || status === "missing" && !missing ||
             status === "direct" && !it.source || status === "sale" && !(b.promo?.on || it.pct || it.deal?.k)) continue;
         count++;
         if (left-- <= 0) continue;
-        const label = e?.noPrice ? "Prix à préciser" : missing ? "Source introuvable" : tag ? "Étiquette" :
-          e.direct ? (e.src?.startsWith("Compendium.") ? "Compendium" : "Objet du monde") : e.cosm ? "Cosmétique" : "Catalogue";
-        const meta = [label, e?.rang, it.source && it.price != null && it.price !== "" ? "Prix local" : "", dealLabel(it.deal)].filter(Boolean);
+        if (kind.id !== previous) {
+          rows.push(`<h3 class="bqm-kind">${esc(kind.label)}</h3>`);
+          previous = kind.id;
+        }
+        const label = e?.noPrice ? "Prix à préciser" : missing ? "Source introuvable" : tag ? "" :
+          e.direct ? (e.src?.startsWith("Compendium.") ? "Compendium" : "Objet du monde") : e.cosm ? "Cosmétique" : "";
+        const meta = [kind.sub, label, e?.rang, it.source && it.price != null && it.price !== "" ? "Prix local" : "", dealLabel(it.deal)].filter(Boolean);
         const amount = unitPrice(it,b);
         const current = it.stock == null || it.stock === "" ? "Illimité" : soldOut(it) ? "Épuisé" : `${fmtFull(it.stock)} en stock`;
-        rows.push(`<article class="bqm-line" data-k="${esc(it.k)}">
-          <div class="bqm-icon" style="--bqm-rarity:${color(tag?.color || rarColor(e?.rar))}">${e ? art(e) : `<i class="fa-solid ${esc(tag?.icon || "fa-box")}"></i>`}</div>
+        rows.push(`<article class="bqm-line" data-k="${esc(it.k)}" data-type="${esc(kind.id)}" data-sub="${esc(kind.sub)}">
+          <div class="bqm-icon" style="--bqm-rarity:${color(tag?.color || rarColor(e?.rar))}">${e ? art(e, it.catalogId) : `<i class="fa-solid ${esc(tag?.icon || "fa-box")}"></i>`}</div>
           <div class="bqm-object"><b>${esc(name)}</b><small class="${missing ? "bqm-alert" : ""}">${esc(meta.join(" · "))}${it.verified ? ' <i class="fa-solid fa-check" aria-label="Vérifiée"></i>' : ""}</small></div>
           <div class="bqm-price">${amount < basePrice(it) ? `<s>${fmtShort(basePrice(it))}</s>` : ""}${missing ? "—" : `${fmtFull(amount)} ${esc(cur())}`}</div>
           <span class="bqm-qty${soldOut(it) ? " bqm-alert" : ""}">${current}</span>
           <div class="bqm-buttons">${gmButton("stockOffer","sliders","Offre","sm")}
           ${worldItemLabel(e) ? gmButton("stockWorld", "box", worldItemLabel(e), "sm", true) : ""}
-          ${e && !e.cosm && (!e.direct || !worldItemLabel(e)) ? gmButton("stockEntry", e.direct ? "arrow-up-right-from-square" : "pen", e.direct ? "Ouvrir l’objet Foundry" : "Modifier le catalogue", "sm", true) : ""}
+          ${e && !e.cosm && (!e.direct || !worldItemLabel(e)) ? gmButton("stockEntry", e.direct ? "arrow-up-right-from-square" : "pen", e.direct ? "Ouvrir l’objet Foundry" : "Modifier l’article", "sm", true) : ""}
           ${gmButton("stockRemove","xmark","Retirer cette offre","sm bqm-danger",true)}</div>
         </article>`);
       }
-      if (!rows.length && (q || status || b.items?.length)) continue;
+      if (!rows.length && (q || status || this.stockType || b.items?.length)) continue;
       const hidden = b.hidden || (b.event && nrm(b.event) !== nrm(s.event));
       out.push(`<section class="bqm-shelf" data-bid="${esc(b.id)}">
         <header><i class="fa-solid ${esc(b.icon || "fa-box-open")}" style="color:${color(b.color || "#e4c185")}"></i>
           <div class="bqm-bname"><b>${esc(b.name)}</b><small>Niv. ${Number(b.lv) || 1}${hidden ? " · Masqué" : ""}${b.event ? " · " + esc(b.event) : ""}${b.promo?.on ? ` · −${Number(b.promo.pct)} %` : ""}</small></div>
           <div class="bqm-buttons">
             ${gmButton("stockLink","link","Foundry","sm bqm-link")}
-            ${gmButton("stockAdd","plus","Catalogue","sm")}
+            ${this.modelsAvailable ? gmButton("stockAdd","plus","Modèles","sm") : ""}
             ${gmButton("stockRestock","boxes-stacked","Réapprovisionner ce rayon","sm",true)}
             ${gmButton("stockEdit","pen","Modifier le rayon","sm",true)}
           </div></header>
-          ${rows.join("") || '<p class="hint">Ajoute un objet Foundry ou une référence du catalogue.</p>'}
+          ${rows.join("") || '<p class="hint">Ajoute un objet avec le bouton Foundry ou dépose-le sur le rayon dans la boutique.</p>'}
         </section>`);
     }
     if (count > this.stockLimit) out.push(gmButton("stockNext", "chevron-down", `Afficher la suite · ${count-this.stockLimit} restantes`, "bqm-next"));
@@ -345,8 +391,8 @@ export class AdminApp extends ApplicationV2 {
       <div class="bq-ckrs"><a class="bq-ckr all${sel ? "" : " on"}" data-a="ckRank" data-v="" style="--rc:#9fb0d4"><b>Tous</b><span>${A.length} à voir</span><small>tous les rangs</small></a>${order.map(chip).join("")}</div>
       ${shown.map(r => `<div class="bq-cksec" style="--rc:${rankColor(r)}"><header><span class="rk" style="--rc:${rankColor(r)}">${esc(r)}</span><b>Rang ${esc(r)}</b><small>${by[r].length} offre${by[r].length > 1 ? "s" : ""} à vérifier · prix de base ${fmtShort(Number(g.rank?.[r]) || 0)}</small></header>
         ${by[r].map(x => `<div class="bq-ckrow" data-k="${x.it.k}" data-id="${esc(x.it.id)}"><div class="nm"><b>${esc(x.e?.n || x.it.id)}</b><small>${esc(x.b.name)}</small></div><div class="ws">${x.w.map(w => `<span class="warn"><i class="fa-solid fa-triangle-exclamation"></i>${esc(w)}</span>`).join("")}</div>
-          <div class="ac">${x.gp ? `<button class="bq-b sm gp" data-a="fixPrice" data-v="${x.gp}"><i class="fa-solid fa-wand-magic-sparkles"></i> Prix conseillé ${fmtShort(x.gp)}</button>` : ""}<button class="bq-b sm" data-a="openEntry" aria-label="Modifier le prix" data-tooltip="${x.e?.direct ? "Modifier l’offre" : "Modifier le catalogue"}"><i class="fa-solid fa-pen"></i></button></div></div>`).join("")}</div>`).join("") || `<p class="bq-ckok"><i class="fa-solid fa-circle-check"></i> Rien à signaler${sel ? ` pour le rang ${esc(sel)}` : ""}.</p>`}
-      <h4 class="bq-ckh"><i class="fa-solid fa-table-cells"></i> Grille de prix <small>prix conseillé = prix de base du rang × multiplicateur de rareté</small><span class="sp"></span><label class="tol">Tolérance ±%<input type="number" data-a="gridSet" data-f="tol" value="${g.tol}"></label><button class="bq-b sm" data-a="gridReset"><i class="fa-solid fa-rotate-left"></i> Recalculer depuis le catalogue</button></h4>
+          <div class="ac">${x.gp ? `<button class="bq-b sm gp" data-a="fixPrice" data-v="${x.gp}"><i class="fa-solid fa-wand-magic-sparkles"></i> Prix conseillé ${fmtShort(x.gp)}</button>` : ""}<button class="bq-b sm" data-a="openEntry" aria-label="Modifier le prix" data-tooltip="${x.e?.direct ? "Modifier l’offre" : "Modifier l’article"}"><i class="fa-solid fa-pen"></i></button></div></div>`).join("")}</div>`).join("") || `<p class="bq-ckok"><i class="fa-solid fa-circle-check"></i> Rien à signaler${sel ? ` pour le rang ${esc(sel)}` : ""}.</p>`}
+      <h4 class="bq-ckh"><i class="fa-solid fa-table-cells"></i> Grille de prix <small>prix conseillé = prix de base du rang × multiplicateur de rareté</small><span class="sp"></span><label class="tol">Tolérance ±%<input type="number" data-a="gridSet" data-f="tol" value="${g.tol}"></label><button class="bq-b sm" data-a="gridReset"><i class="fa-solid fa-rotate-left"></i> Recalculer les prix de référence</button></h4>
       <div class="bq-ckgrid">${ranks.map(r => `<label class="bq-ckg" style="--rc:${r.color}"><b>${esc(r.id)}</b><span>prix de base</span><input type="number" data-a="gridSet" data-f="rank.${r.id}" value="${Number(g.rank?.[r.id]) || 0}"></label>`).join("")}</div>
       <div class="bq-ckgrid rar">${(d.rars || []).map(r => `<label class="bq-ckg" style="--rc:${r.color || "#c9d4ff"}"><b>${esc(r.name)}</b><span>× rareté</span><input type="number" step="0.05" data-a="gridSet" data-f="rar.${r.name}" value="${Number(g.rar?.[r.name]) || 1}"></label>`).join("")}</div></div>`; }
   t_signal() { const S = signalCfg(); const s = shop();
@@ -363,15 +409,12 @@ export class AdminApp extends ApplicationV2 {
       ${Object.entries(groups).filter(([, l]) => l.length).map(([sc, l]) => `<h4>${SCOPES[sc]} <small>${l.filter(m => !off.has(m.id)).length}/${l.length}</small></h4><div class="bq-ml">${l.map(m => `<div class="bq-mi${off.has(m.id) ? " off" : ""}" data-id="${m.id}"><input type="checkbox" data-a="tickTog"${off.has(m.id) ? "" : " checked"}><span>${esc(m.t)}</span>${m.id.startsWith("c") ? `<button class="bq-b sm" data-a="tickDel" aria-label="Supprimer ce message" data-tooltip="Supprimer ce message"><i class="fa-solid fa-trash"></i></button>` : ""}</div>`).join("")}</div>`).join("")}`; }
   t_opts() { const s = shop(); const evs = suiteSeasons(); const G = k => game.settings.get(MOD, k);
     const sw = (k, label, hint) => `<label class="bq-sw"><input type="checkbox" data-a="optSet" data-k="${k}"${G(k) ? " checked" : ""}><i></i><span><b>${label}</b>${hint ? `<small>${hint}</small>` : ""}</span></label>`;
-    const gacha = game.modules.get("gacha-manhwa")?.active; let CU = { all: true, ids: [] }; try { if (gacha) { const ga = game.modules.get("gacha-manhwa").api; CU = (ga?.catalogueUsers ? ga.catalogueUsers() : game.settings.get("gacha-manhwa", "catalogueUsers")) || CU; } } catch (e) { console.debug("last-horizon-catalogue", e); }
-    const players = game.users.filter(u => !u.isGM);
     return `<div class="bq-opts"><div class="bq-osec" style="--oc:#ff9ad5"><h4><i class="fa-solid fa-wand-magic-sparkles"></i> Événement de la boutique <small>décor animé, couleurs, rayons liés à l'événement</small>${globalThis.MANHWA?.seasonEventsEditor ? `<span class="sp"></span><button class="bq-b sm" data-a="seasonEd"><i class="fa-solid fa-plus"></i> Ajouter des événements</button>` : ""}</h4>
       ${globalThis.MANHWA?.season ? (() => { const S = globalThis.MANHWA.season(); return `<p class="hint">Saison du monde : <b style="color:${esc(S.color)}"><i class="fa-solid ${esc(S.icon)}"></i> ${esc(S.name)}</b>${S.eventName ? ` · événement <b>${esc(S.eventName)}</b>` : ""} <em>(${esc(S.src)})</em> — elle vient de la Fiche Manhwa (Horlogia ou calendrier) et s'applique aussi ici quand tu choisis « Saison du monde ».</p>`; })() : ""}
       <div class="bq-evs"><a data-a="setEv" data-v="" class="${!s.event && !s.eventRaw ? "on" : ""}"><i class="fa-solid fa-ban"></i>Aucun</a>${globalThis.MANHWA?.season ? `<a data-a="setEv" data-v="@world" class="${s.eventRaw === "@world" ? "on" : ""}" style="--a:#8fd8ff;--b:#ffd760"><i class="fa-solid fa-earth-europe"></i>Saison du monde</a>` : ""}${evs.map(e => { const t = THEMES[nrm(e.name)] || {}; return `<a data-a="setEv" data-v="${esc(e.name)}" class="${!s.eventRaw && s.event === e.name ? "on" : ""}" style="--a:${t.a || e.color || "#e9cf8e"};--b:${t.b || e.accent || "#7cc4ff"}"><i class="fa-solid ${t.glyph || e.icon || "fa-star"}"></i>${esc(e.name)}</a>`; }).join("")}</div></div>
-      <div class="bq-osec" style="--oc:#5ee0ff"><h4><i class="fa-solid fa-eye"></i> Ce que voient les joueurs</h4><div class="bq-sws">${sw("catalogPublic", "Catalogue complet consultable", "onglet « Catalogue » de la Boutique, en lecture seule")}${sw("tickerOn", "Bandeau défilant", "nouvelles du cosmos en haut de la Boutique")}</div>
+      <div class="bq-osec" style="--oc:#5ee0ff"><h4><i class="fa-solid fa-eye"></i> Ce que voient les joueurs</h4><div class="bq-sws">${sw("tickerOn", "Bandeau défilant", "nouvelles du cosmos en haut de la Boutique")}</div>
         <label class="bq-orow"><b>Objets et rayons verrouillés</b><select data-a="optSel" data-k="lockedMode">${opt("hide", "Cachés", G("lockedMode") === "hide")}${opt("show", "Visibles avec « Niveau X requis »", G("lockedMode") === "show")}</select></label>
-        ${gacha ? `<div class="bq-orow cu"><b>Onglet « Catalogue » du Menu visible pour</b><span class="bq-cu"><label class="bq-cuc${CU.all !== false ? " on" : ""}"><input type="radio" name="cuMode" data-a="cuMode" value="all"${CU.all !== false ? " checked" : ""}>Tous les joueurs</label><label class="bq-cuc${CU.all === false ? " on" : ""}"><input type="radio" name="cuMode" data-a="cuMode" value="list"${CU.all === false ? " checked" : ""}>Seulement :</label>
-          ${players.map(u => `<label class="bq-cuc u${CU.all === false && (CU.ids || []).includes(u.id) ? " on" : ""}${CU.all !== false ? " dis" : ""}" style="--uc:${esc(u.color?.css ?? u.color ?? "#8ea0c8")}"><input type="checkbox" data-a="cuUser" value="${u.id}"${(CU.ids || []).includes(u.id) ? " checked" : ""}${CU.all !== false ? " disabled" : ""}><i></i>${esc(u.name)}</label>`).join("")}</span><small>Le MJ le voit toujours (onglet ajouté par Appel des Étoiles).</small></div>` : ""}</div>
+      </div>
       <div class="bq-osec" style="--oc:#3ddc84"><h4><i class="fa-solid fa-cart-shopping"></i> Achat et stock</h4><label class="bq-orow"><b>Compétence qui permet d'acheter</b><input type="text" data-a="optTxt" data-k="shopSkill" value="${esc(G("shopSkill") || "")}" placeholder="vide = tout le monde"></label>
         <button class="bq-b" data-a="restockAll"><i class="fa-solid fa-boxes-stacked"></i> Réapprovisionner toute la boutique (stock maximum)</button></div></div>`; }
 
@@ -385,12 +428,15 @@ export class AdminApp extends ApplicationV2 {
       content: `<p>${message}</p>`, rejectClose: false
     });
     switch (a) {
-      case "stockStatus": case "stockBlock": this[a] = el.value; this.stockLimit = STOCK_PAGE; break;
+      case "stockStatus": case "stockBlock": case "stockType":
+        this[a] = el.value; this.stockLimit = STOCK_PAGE;
+        el.closest(".bq-abody").scrollTop = 0;
+        break;
       case "stockNext": this.stockLimit += STOCK_PAGE; break;
       case "stockNew": {
         const created = await editBlock(null);
         if (!created) return;
-        this.stockBlock = created; this.stockQuery = ""; this.stockStatus = "";
+        this.stockBlock = created; this.stockQuery = ""; this.stockType = ""; this.stockStatus = "";
         break;
       }
       case "stockEdit": await editBlock(bid); break;
@@ -400,7 +446,7 @@ export class AdminApp extends ApplicationV2 {
         if (typeof reveal !== "string") return;
         break;
       case "stockAdd": {
-        const ids = await (await import("./picker.js")).pickEntries({ title: "Ajouter au rayon", multi: true, blocks: false });
+        const ids = await (await import("./picker.js")).pickEntries({ title: "Ajouter au rayon", multi: true, scope: "stock" });
         if (!ids?.length) return;
         let skipped = 0;
         await editShop(async s => {
@@ -443,9 +489,9 @@ export class AdminApp extends ApplicationV2 {
     }
     // Afficher le premier ajout, même au-delà de la page ou des filtres en cours.
     if (reveal) {
-      this.stockQuery = ""; this.stockStatus = "";
-      const rows = shop().blocks.filter(b => !this.stockBlock || this.stockBlock === b.id).flatMap(b => b.items || []);
-      const at = rows.findIndex(it => it.k === reveal);
+      this.stockQuery = ""; this.stockType = ""; this.stockStatus = "";
+      const rows = this.stockRows(readShop()).filter(({ b }) => !this.stockBlock || this.stockBlock === b.id).flatMap(section => section.rows);
+      const at = rows.findIndex(({ it }) => it.k === reveal);
       if (at >= this.stockLimit) this.stockLimit = (1 + Math.floor(at / STOCK_PAGE)) * STOCK_PAGE;
     }
     await this.render();
@@ -517,7 +563,6 @@ export class AdminApp extends ApplicationV2 {
       case "optSet": return game.settings.set(MOD, el.dataset.k, el.checked);
       case "optSel": case "optTxt": return game.settings.set(MOD, el.dataset.k, el.value.trim());
       case "seasonEd": return globalThis.MANHWA?.seasonEventsEditor?.();
-      case "cuMode": case "cuUser": { const box = el.closest(".bq-cu"); const all = box.querySelector('[data-a="cuMode"]:checked')?.value !== "list"; const ids = [...box.querySelectorAll('[data-a="cuUser"]:checked')].map(x => x.value); { const ga = game.modules.get("gacha-manhwa")?.api; if (ga?.setCatalogueUsers) await ga.setCatalogueUsers({ all, ids }); else await game.settings.set("gacha-manhwa", "catalogueUsers", { all, ids }); } return rerender(); }
       case "setEv": return editShop(s => { delete s.eventRaw; s.event = el.dataset.v || ""; }).then(rerender);
       case "restockAll": return editShop(s => { for (const b of s.blocks) for (const it of b.items || []) if (it.max) { it.stock = Number(it.max); it.restock = false; } }).then(() => ui.notifications.info("Boutique réapprovisionnée."));
     }
@@ -549,11 +594,11 @@ export class AdminApp extends ApplicationV2 {
     await editSignal(S2 => { const v = { name: r.name || "Cycle", len: Number(r.len) || 7, target: { k, id: tid }, accumulate: !!r.accumulate, on: !!r.on, shape: r.shape === "square" ? "square" : "round" }; if (id) { const x = S2.cycles.find(y => y.id === id); Object.assign(x, v); x.day = Math.min(x.day, x.len); } else S2.cycles.push({ ...c, ...v }); }); this.render(); }
   async dayForm(cid, d) { const S = signalCfg(); const c = S.cycles.find(x => x.id === cid); if (!c) return; const r0 = c.rewards?.[d] || {}; let id = r0.id || null;
     const vis = () => { const e = id ? entry(id) : null; const P = e ? picOrIcon(e) : null; return e ? `<div class="sg-pick" style="--rc:${rankColor(e.rang)}">${P?.pic ? `<img src="${esc(P.pic)}">` : ""}<span><b>${esc(e.n)}</b><small>${esc(e.rang)} · ${esc(e.cat || "")}</small></span></div>` : `<div class="sg-pick none"><i class="fa-solid fa-box-open"></i><span>Aucun objet</span></div>`; };
-    const r = await form(`${c.name} — jour ${d}`, `<div class="bq-f sg-dayf"><div class="sg-pk">${vis()}<button type="button" class="sg-b cy" data-pk="1"><i class="fa-solid fa-magnifying-glass"></i> Choisir dans le catalogue</button><button type="button" class="sg-b rd sm" data-pk="0" data-tooltip="Pas d'objet"><i class="fa-solid fa-xmark"></i></button></div>
+    const r = await form(`${c.name} — jour ${d}`, `<div class="bq-f sg-dayf"><div class="sg-pk">${vis()}<button type="button" class="sg-b cy" data-pk="1"><i class="fa-solid fa-magnifying-glass"></i> Choisir une récompense</button><button type="button" class="sg-b rd sm" data-pk="0" data-tooltip="Pas d'objet"><i class="fa-solid fa-xmark"></i></button></div>
       <div class="r3"><label>Quantité<input type="number" name="qty" min="1" value="${Number(r0.q) || 1}"></label><label>Or<input type="number" name="gold" min="0" value="${Number(r0.gold) || 0}"></label><label class="ck"><input type="checkbox" name="big"${r0.big ? " checked" : ""}> Gros lot (mis en avant)</label></div>
       <small>Laisse ces champs vides pour un jour sans récompense.</small></div>`, { width: 560, icon: "fa-solid fa-gift",
       render: (ev, dlg) => { const root = dlg.element ?? dlg; root.addEventListener("click", async e2 => { const b = e2.target.closest("[data-pk]"); if (!b) return; e2.preventDefault();
-        if (b.dataset.pk === "0") id = null; else { const ids = await (await import("./picker.js")).pickEntries({ title: `Récompense — jour ${d}`, multi: false, selected: id ? [id] : [] }); if (ids?.length) id = ids[0]; }
+        if (b.dataset.pk === "0") id = null; else { const ids = await (await import("./picker.js")).pickEntries({ title: `Récompense — jour ${d}`, multi: false, scope: "signal", selected: id ? [id] : [] }); if (ids?.length) id = ids[0]; }
         root.querySelector(".sg-pick").outerHTML = vis(); }); } });
     if (!r) return;
     await editSignal(S2 => { const x = S2.cycles.find(y => y.id === cid); x.rewards ||= {}; if (!id && !Number(r.gold)) delete x.rewards[d]; else x.rewards[d] = { id, q: Math.max(1, Number(r.qty) || 1), gold: Math.max(0, Number(r.gold) || 0), big: !!r.big }; }); this.render(); }
@@ -561,7 +606,7 @@ export class AdminApp extends ApplicationV2 {
 Hooks.on("updateSetting", st => { if ([`${MOD}.shop`, "manhwa-sheet.gmGroups", `${MOD}.shopLog`, `${MOD}.signal`, `${MOD}.ticker`, `${MOD}.tickerOn`].includes(st.key)) { const a = foundry.applications.instances.get("lh-shop-admin"); if (a?.rendered && !a.element.contains(document.activeElement)) a.render(); } });
 Hooks.on("updateActor", () => { const a = foundry.applications.instances.get("lh-shop-admin"); if (a?.rendered && ["pcs", "signal"].includes(a.tab) && !a.element.contains(document.activeElement)) a.render(); });
 
-/* ── 3.2 : ajouter / retirer un objet du catalogue (MJ) ── */
+/* ── 3.2 : ajouter / retirer un modèle d’objet (MJ) ── */
 export async function newEntry(path = {}) {
   const d = db(); const t0 = path.t || "item"; const cats = t => (d.cats || []).filter(c => c.type === t);
   const content = `<div class="bq-f"><div class="r2"><label>Nom<input name="n" value="" placeholder="Nom de l'objet" autofocus></label><label>Prix (${esc(cur())})<input type="number" name="price" min="0" value="0"></label></div>
@@ -572,7 +617,7 @@ export async function newEntry(path = {}) {
     <label>Description<textarea name="desc" rows="3"></textarea></label><label>Lore (facultatif)<textarea name="lore" rows="2"></textarea></label><label>Image (facultatif)<input name="img" placeholder="chemin ou URL"></label>
     ${game.system.id === "manhwa-sheet" ? '<label class="ck"><input type="checkbox" name="world" checked> Créer aussi dans Objets → Boutique</label>' : ""}
     <small>Une catégorie ou sous-catégorie nouvelle est créée automatiquement dans l'arborescence.</small></div>`;
-  const r = await form(path.aisle ? "Nouvel objet · " + esc(path.aisle) : "Nouvel objet du catalogue", content, { width: 640, icon: "fa-solid fa-plus", ok: "Créer",
+  const r = await form(path.aisle ? "Nouvel objet · " + esc(path.aisle) : "Nouveau modèle", content, { width: 640, icon: "fa-solid fa-plus", ok: "Créer",
     render: (ev, dlg) => { const root = dlg.element ?? dlg; const tS = root.querySelector('[name="t"]'), cI = root.querySelector('[name="cat"]');
       const fill = () => { root.querySelector("#bq-ncat").innerHTML = cats(tS.value).map(c => `<option value="${esc(c.name)}">`).join(""); const c = cats(tS.value).find(x => x.name === cI.value); root.querySelector("#bq-nsub").innerHTML = (c?.subs || []).map(x => `<option value="${esc(x.name)}">`).join(""); };
       tS.addEventListener("change", fill); cI.addEventListener("input", fill); fill(); } });
@@ -581,15 +626,15 @@ export async function newEntry(path = {}) {
   if (r.lore) e.lore = r.lore; if (r.img) e.img = r.img; if (r.elem) e.elem = r.elem; if (r.origin) e.origin = r.origin; if (r.stock !== "" && r.stock != null) e.stock = Math.max(0, Number(r.stock) || 0);
   await C.saveEntry(e, db());
   if (r.world && e.id && game.system.id === "manhwa-sheet" && !await worldItem(e)) {
-    ui.notifications.warn("Article enregistré au catalogue. Réessaie « Créer dans Objets » depuis sa fiche.");
+    ui.notifications.warn("Modèle enregistré, mais la création dans Objets a échoué. Retrouve-le dans Gestion, avec le bouton Modèles du rayon.");
     return null;
   }
-  ui.notifications.info(`« ${esc(e.n)} » ajouté au catalogue${e.id ? ` (${e.id})` : ""}.`);
+  ui.notifications.info(`« ${esc(e.n)} » enregistré${e.id ? ` (${e.id})` : ""}.`);
   return e;
 }
 export async function delEntry(id) {
   const e = entry(id); if (!e || e.direct) return; const s = shop(); const inB = s.blocks.filter(b=>b.items?.some(it=>it.id===id));
-  const ok = await DialogV2.confirm({ window: { title: "Retirer du catalogue", icon: "fa-solid fa-trash" }, classes: ["bq-dlg"], content: `<p>Retirer <b>${esc(e.n)}</b> (${esc(e.id)}) du catalogue ?</p>${inB.length ? `<p>Il sera aussi retiré de la boutique (rayon${inB.length > 1 ? "s" : ""} ${inB.map(b => `« ${esc(b.name)} »`).join(", ")}).</p>` : ""}<p class="hint">Les objets déjà achetés restent sur les fiches.</p>` });
+  const ok = await DialogV2.confirm({ window: { title: "Supprimer le modèle", icon: "fa-solid fa-trash" }, classes: ["bq-dlg"], content: `<p>Supprimer le modèle <b>${esc(e.n)}</b> (${esc(e.id)}) ?</p>${inB.length ? `<p>Il sera aussi retiré de la boutique (rayon${inB.length > 1 ? "s" : ""} ${inB.map(b => `« ${esc(b.name)} »`).join(", ")}).</p>` : ""}<p class="hint">Les objets déjà achetés restent sur les fiches.</p>` });
   if (!ok) return; await C.deleteEntry(id); if (inB.length) await editShop(x => { for (const b of x.blocks) b.items = (b.items || []).filter(it => it.id !== id); });
-  ui.notifications.info(`« ${e.n} » retiré du catalogue.`);
+  ui.notifications.info(`« ${e.n} » supprimé.`);
 }

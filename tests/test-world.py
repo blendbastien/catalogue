@@ -12,7 +12,7 @@ if __name__ == "__main__":
             page = bench.start(browser, gm=True, errors=errors)
             script = Path(__file__).with_suffix(".js").read_text(encoding="utf-8")
             count = page.evaluate("async () => {" + script + "}")
-            # Le formulaire MJ enregistre le catalogue et crée le document voulu.
+            # Le formulaire MJ enregistre un modèle et crée le document voulu.
             for create in (True, False):
                 size = page.evaluate("game.items.length")
                 page.evaluate("() => {window.edition = G.newEntry({t:'weapon', c:'Magiques'})}")
@@ -42,7 +42,7 @@ if __name__ == "__main__":
             page.locator("[data-a=world]").click()
             page.wait_for_function("() => window.openedSheet === app.selectRow.e.src")
             assert page.evaluate("game.items.length") == before_create[0]+1
-            print("Création MJ depuis le rayon et le catalogue validée")
+            print("Création MJ d’objets et de modèles validée")
             assert not errors, errors
             print(count, "vérifications des objets du monde réussies")
         finally:
