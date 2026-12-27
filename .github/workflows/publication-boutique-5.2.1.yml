@@ -1,0 +1,78 @@
+name: Publication Boutique du Système 5.2.1
+on:
+  push:
+    branches: ['codex/publication-v5.2.1']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/catalogue' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '3c6b2fb99976a734e391f5e0a5eaba57d01740e9'
+          persist-credentials: false
+      - name: Vérifier les fichiers testés et produire le ZIP de Foundry 13
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '3c6b2fb99976a734e391f5e0a5eaba57d01740e9'
+          test "$(git rev-parse HEAD^{tree})" = '566b9d02028ff2dfe38a1528dbc103c3dfd21f6e'
+          test "$(jq -r .version module.json)" = '5.2.1'
+          test "$(jq -r .id module.json)" = 'last-horizon-catalogue'
+          test "$(jq -r .download module.json)" = 'https://github.com/blendbastien/catalogue/releases/download/v5.2.1/last-horizon-catalogue.zip'
+          echo '90942938426dc020165e45a25bf342959b5e26f262c34bcf77288e46e1029173  module.json' | sha256sum --check
+          git archive --format=zip --prefix=last-horizon-catalogue/ -o last-horizon-catalogue.zip HEAD README.md module.json app data fonts icons icons2d icons3d scripts styles templates
+          unzip -tq last-horizon-catalogue.zip
+          unzip -q last-horizon-catalogue.zip -d "$RUNNER_TEMP/paquet"
+          mod="$RUNNER_TEMP/paquet/last-horizon-catalogue"
+          test "$(find "$mod" -type f | wc -l)" -eq 626
+          cmp module.json "$mod/module.json"
+          digest="$(cd "$mod" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          test "$digest" = 'e702aa1877947ba3c9e436cc394c0b37ddc2f9c9a5a79771298be149664fc835'
+          sha256sum module.json last-horizon-catalogue.zip
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Boutique du Système 5.2.1
+
+          Le bouton **Boutique** du répertoire **Objets** retrouve son clic après la reconstruction de l’en-tête. Les fenêtres détachées disposent du même accès. Les changements de droits se répercutent sans effacer la recherche en cours.
+
+          Le MJ conserve le choix des répertoires dans **Boutons dans la barre latérale**. Les stocks, les offres, les achats et les personnages restent inchangés.
+
+          Vérifié avec huit suites de tests sous Chromium et Foundry VTT 13 simulé.
+
+          [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/download/v5.2.1/module.json)
+          NOTES
+          test -s "$RUNNER_TEMP/notes.md"
+      - name: Publier la Boutique et le manifeste versionné
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/catalogue/git/ref/heads/main --jq .object.sha)" = '3c6b2fb99976a734e391f5e0a5eaba57d01740e9'
+          test "$(gh api repos/blendbastien/catalogue/releases/latest --jq .tag_name)" = 'v5.2.0'
+          gh release create v5.2.1 module.json last-horizon-catalogue.zip --target '3c6b2fb99976a734e391f5e0a5eaba57d01740e9' --title "Boutique du Système 5.2.1 · Accès depuis Objets" --notes-file "$RUNNER_TEMP/notes.md" --latest
+      - name: Relire les deux manifestes et les téléchargements publics pour The Forge
+        shell: bash
+        run: |
+          set -euo pipefail
+          verify() {
+            local url="$1" file="$2"
+            for t in 0 3 6 12 20 30; do
+              sleep "$t"
+              if curl --proto '=https' --proto-redir '=https' --max-time 35 -fsSL "$url" -o "$RUNNER_TEMP/public" && cmp -s "$file" "$RUNNER_TEMP/public"; then
+                echo "OK $url"
+                sha256sum "$RUNNER_TEMP/public"
+                return 0
+              fi
+            done
+            echo "Échec de la vérification $url" >&2
+            return 1
+          }
+          verify 'https://github.com/blendbastien/catalogue/releases/download/v5.2.1/module.json' module.json
+          verify "$(jq -r .download module.json)" last-horizon-catalogue.zip
+          verify "$(jq -r .manifest module.json)" module.json
+          verify 'https://github.com/blendbastien/catalogue/releases/latest/download/last-horizon-catalogue.zip' last-horizon-catalogue.zip
+          unzip -tq "$RUNNER_TEMP/public"
