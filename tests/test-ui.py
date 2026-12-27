@@ -44,15 +44,10 @@ def player(page):
 
     assert find("[data-a=admin],[data-a=source],[data-a=give]").count() == 0
     assert evaluate("() => !G.AdminApp.open('stock')")
-    assert find(".sy-slot").count() == 6
-    find(".sy-track [data-v='1']").click()
-    assert find(".sy-slot").count() == 2
-    find(".sy-track [data-v='0']").click()
-    find("[data-a=find]").click()
+    assert find(".mk-tile").count() == 8
     find("input[data-k=q]").fill("epee de flammes")
     page.wait_for_function("() => app.q === 'epee de flammes'")
-    find(".sy-find [data-a=result][data-v=arcane]").click()
-    assert find(".sy-slot").count()==1
+    page.wait_for_function("() => document.querySelectorAll('.mk-tile').length === 1")
     find("[data-a=reset]").click()
     card("arcane0")
     act("inspect")
@@ -98,6 +93,7 @@ def player(page):
     undo()
 
     tab("cat")
+    page.wait_for_selector(".sy-reserve")
     assert find(".or-item").count() == 0
     find(".or-tools [data-a=filters]").click()
     find("[data-k=cGroup]").select_option("epoch")
@@ -134,7 +130,7 @@ def manager(page):
             page.locator(".or-detail [data-a=world]").click()
         page.wait_for_function("u => window.openedSheet === u", arg=uuid)
     assert page.evaluate("() => [db.items.length, api.dbKey()]") == before
-    page.locator(".or-top [data-a=admin]").click()
+    page.locator(".mk-gm [data-a=admin]").click()
     page.wait_for_selector("#lh-shop-admin [data-a=stockLink]")
     assert page.locator("#lh-shop-admin [data-bid=arcane]").count() > 0
 

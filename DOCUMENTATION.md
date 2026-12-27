@@ -1,3 +1,5 @@
+> **Archive de la version 2.** Pour installer et utiliser la boutique actuelle, consultez le [guide du module](README.md).
+
 # The Last Horizon — Le Catalogue (Boutique du Système) — v2
 
 Le Catalogue livré avec **8 178 entrées** (compétences, titres, armes, armures, véhicules, compagnons, propriétés, objets), propulsé par le moteur **Boutique** : tout est éditable.

@@ -9,7 +9,7 @@ with bench.sync_playwright() as pl:
     let n=0;
     const ok=(v,k)=>{if(!v)throw Error('fail: '+k);n++};
     const m='last-horizon-catalogue', id='WP-0057', e=data.entry(id), nm=e.n, copy=api.getDB();
-    ok(copy.items.length===15071,'size');
+    ok(copy.items.length===15503,'size');
     copy.items.find(v=>v.id===id).n='CHANGED';
     copy.cats[0].name='READ';
     ok(data.entry(id).n===nm,'public getDB');

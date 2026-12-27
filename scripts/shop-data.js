@@ -1,6 +1,7 @@
 /* Boutique 3.0 — données et règles : blocs choisis par le MJ, offres (stock partagé, réductions, offres groupées, limites),
  * niveaux (Novice → Mythique, par personnage, fixés par le MJ), étiquettes, groupes MJ, historique, achats exécutés par le MJ.
  * Le cœur du module (base du Catalogue, création d'objet, relais MJ) est passé par main.js via initShop(core). */
+import { collections, starterBlock } from "./collections.js";
 export const MOD = "last-horizon-catalogue";
 import { CAT_BG, CAT_ICONS } from "./catbg.js";
 export const C = {};   /* cœur : getDB, getDBAsync, itemData, buyMapping, withLock, actorLock, gmDo, GM_HANDLERS, picOf, iconPath, esc, msParties */
@@ -34,7 +35,7 @@ export const LEVELS_DEFAULT = [
   { n: "Mythique", c: "#ffffff", rank: "SSS", rar: "Artefact" }
 ];
 export const TAG_RARITY = [["Commune", "#9ca3af"], ["Rare", "#38bdf8"], ["Épique", "#c084fc"], ["Légendaire", "#fbbf24"], ["Mythique", "#ff5f8a"]];
-export const newShop = () => ({ v: 1, blocks: [], tags: [], groups: [], levels: foundry.utils.deepClone(LEVELS_DEFAULT), event: "", priceGrid: null });
+export const newShop = () => ({ v: 1, blocks: collections.map(starterBlock), tags: [], groups: [], levels: foundry.utils.deepClone(LEVELS_DEFAULT), event: "", priceGrid: null });
 
 /* ── réglages ── */
 export function registerShopSettings() {

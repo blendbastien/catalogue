@@ -1,3 +1,4 @@
+import { supplyArt } from "./fournitures.js";
 /* Consultation commune aux offres, au catalogue et à l’inventaire.
  * Une fiche de lecture n’écrit jamais dans le document. L’édition et les
  * emplacements d’équipement restent sous le contrôle du système de jeu. */
@@ -26,10 +27,10 @@ const canRead = doc => doc?.documentName === "Item" && (game.user.isGM || doc.is
 const tiles = [
   /epee.*(feu|flamm|brasier|ardent)|lame.*(flam|feu)/, /\barc\b(?!ane)|longbow/, /bottes?|bottines?|souliers|chaussures|greves/,
   /cape|manteau|pas d.ombre|capuche/, /dague|poignard|stylet/, /armure|plastron|mailles|cuirasse|harnois/,
-  /bouclier|pavois|egide/, /marteau|masse d.arme/, /baton|sceptre|baguette/, /katana|sabre|rapiere|epee|lame/,
-  /potion.*(soin|vie|sang)|elixir.*vie/, /potion.*(mana|magie|esprit)|elixir.*mana/, /potion|elixir|antidote|regeneration alchimique/,
+  /bouclier|pavois|egide|rondache|targe\b/, /marteau|masse d.arme/, /baton|sceptre|baguette/, /katana|sabre|rapiere|epee|lame/,
+  /potion.*(soin|vie|sang)|elixir.*vie|fiole de (seve rouge|sang)/, /potion.*(mana|magie|esprit)|elixir.*mana/, /potion|elixir|antidote|regeneration alchimique/,
   /livre|codex|grimoire|atlas|manuel/, /carte (au|du|de)|parchemin|rouleau/, /coffre|malle/, /coup fantome|duelliste|lames jumelles/,
-  /regeneration|guerison|benediction|soin/, /anneau|bague|chevaliere/, /couronne|diademe/,
+  /regeneration|guerison|benediction|soin/, /\b(?:anneaux?|bagues?|chevalieres?)\b/, /couronne|diademe/,
   /faucon|aigle|epervier|griffon/, /cheval\b|destrier|monture/, /dirigeable|aeronef|aerostat/, /drone|automate volant/, /chateau|forteresse|citadelle/
 ];
 export function art(e) {
@@ -43,6 +44,8 @@ export function art(e) {
       return '<span class="or-sprite sy-frost"></span>';
     const i = tiles.findIndex(rx => rx.test(name));
     if (i !== -1) return `<span class="or-sprite art-${Math.floor(i / 5)}" style="--ix:${i % 5 * 25}%;--iy:${[0,25,49.5,72.7,96.2][Math.floor(i/5)]}%"></span>`;
+    const supply = supplyArt(name, e);
+    if (supply) return supply;
   }
   const p = own ? { pic: route(own) } : picOrIcon(e);
   return `<img alt="" src="${esc(p.pic || p.icon)}" decoding="async" loading="lazy" draggable="false">`;
@@ -108,7 +111,7 @@ const fact = (text, value) => (value === undefined || value === null || value ==
 const attribute = (name, value, icon) => value ? `<section class="or-attr"><strong>${ic(icon)} ${esc(name)}</strong><p>${esc(value)}</p></section>` : "";
 
 export function profile(row, s) {
-  const {e, doc, it, block} = row;
+  const {e, doc, it} = row;
   const rpg = doc ? rpgOf(doc) : e.rpg;
   const desc = doc ? plain(doc.system.description) : e.desc;
   const lore = doc ? plain(doc.system.lore) : e.lore;

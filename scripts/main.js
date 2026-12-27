@@ -3,6 +3,7 @@ const MOD = "last-horizon-catalogue";
 const BASE_URL = `modules/${MOD}/data/catalogue.json`;
 const { ApplicationV2 } = foundry.applications.api;
 import { C as SHOP_CORE, db as readDB, dbDirty, registerShopSettings, initShopData } from "./shop-data.js";
+import { extendCatalogue } from "./collections.js";
 import { ShopApp } from "./shop-app.js";
 import { publicHTML, linkedItemData, registerSources, linkSource, pickSource, refreshSources, rpgOf } from "./sources.js";
 import { initSignal, registerSignalTab } from "./signal.js";
@@ -83,7 +84,7 @@ async function loadBase() {
   if (!loadingBase) loadingBase = fetch(BASE_URL).then(response => {
     if (!response.ok) throw new Error("Catalogue indisponible (" + response.status + ")");
     return response.json();
-  }).then(data => _base = data).finally(() => { loadingBase = null; });
+  }).then(data => _base = extendCatalogue(data)).finally(() => { loadingBase = null; });
   return loadingBase;
 }
 /* ── Manhwa Sheet : correspondance type|catégorie|sous-catégorie du Catalogue → feuille de l'arbre des objets (data/manhwa-map.json) ── */

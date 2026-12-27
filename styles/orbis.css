@@ -272,3 +272,35 @@
 }
 
 #lh-catalogue .orbis .bq-hex :is(b,em) { margin:0; line-height:1.05; }
+#lh-catalogue .orbis .sy-reserve {display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:15px;min-height:75%; padding:30px 6%; }
+#lh-catalogue .orbis .sy-reserve h2 { font:600 26px var(--label);text-transform:uppercase;letter-spacing:3px;color:#b1e6ff; }
+#lh-catalogue .orbis .sy-reserve>div { display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:500px; }
+#lh-catalogue .orbis .sy-reserve>div button {border-radius:1px;background:#11335b;border-color:#1d6094;}
+#lh-catalogue .orbis .sy-pages {display:flex;align-items:center;justify-content:center;gap:12px;margin:9px auto 16px;}
+#lh-catalogue .orbis .or-route[aria-pressed=true] {border-color:#255d96;background:#10407f52;color:#adf2ff;}
+#lh-catalogue .orbis button[aria-pressed=true]:not(.or-item) {background:#0d3458;border-color:#3274af; color:#b5edff;}
+#lh-catalogue .orbis :is(.or-detail,.or-top,.or-nav,.or-checkout) {background:#081528;}
+#lh-catalogue .orbis .or-item {border-radius:2px;}
+#lh-catalogue .orbis .or-item[aria-pressed=true] {background:#0b274d; }
+#lh-catalogue .orbis .or-cardtext strong {font-size:18px;}
+#lh-catalogue .orbis,.or-reader,#lh-shop-admin .bqm {
+ --ink:#050d1c;--pane:#081932;--rail:#07162e;--line:#143961;
+ --book:"BQ Rajdhani",sans-serif;--gold:#8edfff;--muted:#a1bbd9;--mint:#89e1ff;
+ --face:Inter,var(--font-primary,system-ui),sans-serif;
+}
+#lh-catalogue .orbis, .or-reader { --label:"BQ Rajdhani",sans-serif; }
+.or-sprite.sy-frost { background:url("../app/givre.webp") center / contain no-repeat; }
+#lh-shop-admin,.application.bqm-dialog {
+  --bm-bg:#040f21;--bm-surface:#091c38;--bm-line:#20456c;--bm-soft:#a1bbd9;
+  --bm-ink:#e7f7ff;--bm-mint:#8cedee;--bm-gold:#7bdbff;
+}
+#lh-shop-admin .bq-atabs {background:#06162d;}
+#lh-shop-admin .bq-adm :is(.bq-atabs strong,.bqm-title h2,.bqm-bname b,.bqm-empty b,.bq-abody h4) {
+  font-family:"BQ Rajdhani",sans-serif;font-weight:600; color:#d5f1ff;letter-spacing:.025em;
+}
+#lh-shop-admin .bq-atabs button[aria-current=page] { background:#0b325b; color:#c3edff; }
+#lh-shop-admin .bqm-bname b { font-size:20px; }
+#lh-shop-admin .bqm-price { color:#f1ce8b; }
+#lh-shop-admin .bqm-buttons [data-a=stockWorld] { color:#8fddff; border-color:#3372ae; }
+.or-sprite.supply { background: url("../app/fournitures.webp") var(--ix) var(--iy) / 531.356% 531.356% no-repeat; }
+.or-sprite.accessory { background: url("../app/accessoires.webp") var(--ix) var(--iy) / 518.182% 518.182% no-repeat; }
