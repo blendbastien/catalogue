@@ -1,0 +1,59 @@
+name: Publication Boutique 5.0.0
+on:
+  push:
+    branches: ['codex/publication-v5.0.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/catalogue' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'e9ab41f6238ef6ecae1d9b5fb67b4969d5b5f9f8'
+          persist-credentials: false
+      - name: Vérifier les 620 fichiers du module testé
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "e9ab41f6238ef6ecae1d9b5fb67b4969d5b5f9f8"
+          test "$(git rev-parse HEAD^{tree})" = "1627cca7d1dfbecf0525df3ce4449953ae69e2f0"
+          test "$(jq -r .version module.json)" = "5.0.0"
+          test "$(jq -r .id module.json)" = "last-horizon-catalogue"
+          git archive --format=zip --prefix=last-horizon-catalogue/ -o last-horizon-catalogue.zip HEAD README.md module.json app data fonts icons icons2d icons3d scripts styles templates ':(exclude)app/catalogue.html'
+          unzip -tq last-horizon-catalogue.zip
+          unzip -q last-horizon-catalogue.zip -d "$RUNNER_TEMP/paquet"
+          mod="$RUNNER_TEMP/paquet/last-horizon-catalogue"
+          cmp module.json "$mod/module.json"
+          test "$(find "$mod" -type f | wc -l)" -eq 620
+          digest="$(cd "$mod" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          test "$digest" = "721d1099daad51d6ee41bdbc18028f76263317c74ce03c27e5587ebf85e5ae7e"
+          sha256sum module.json last-horizon-catalogue.zip
+      - name: Publier sur le canal officiel de Foundry et Forge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/catalogue/git/ref/heads/main --jq .object.sha)" = "e9ab41f6238ef6ecae1d9b5fb67b4969d5b5f9f8"
+          test "$(gh api repos/blendbastien/catalogue/releases/latest --jq .tag_name)" = "v4.1.0"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Boutique du Système · 5.0.0
+
+          **432 nouveaux articles** répartis entre Éveil et Médiéval. Les deux rayons proposent chacun 173 objets de rang F et 43 objets de rang E ou D. Les six sacs prennent en charge les emplacements de Manhwa Sheet. Les effets narratifs restent à l’appréciation du MJ.
+
+          - Nouvelle vitrine adaptative avec neuf articles par page, sélection au clavier, recherche sans accents, tri et filtres de budget.
+          - 50 illustrations supplémentaires, regroupées en deux planches locales. Les articles d’une même famille peuvent partager un visuel.
+          - Achat direct et panier commun aux rayons. Les outils du catalogue et de composition se chargent à la demande.
+          - Les 15 071 anciennes références conservent leurs identifiants.
+
+          **Mise à jour** — Sauvegardez le monde avant installation. Si votre boutique est déjà configurée, ouvrez **☰ → Ajouter un assortiment** dans la vue MJ pour activer chaque rayon souhaité. Les nouvelles boutiques proposent les deux par défaut. Un MJ connecté est requis pour les achats.
+
+          [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Guide](https://github.com/blendbastien/catalogue/blob/v5.0.0/README.md)
+
+          Les six suites de tests ont été exécutées dans Chromium avec les services Foundry simulés. Le fonctionnement dans un monde Forge en ligne reste à confirmer.
+          NOTES
+          gh release create v5.0.0 module.json last-horizon-catalogue.zip --target e9ab41f6238ef6ecae1d9b5fb67b4969d5b5f9f8 --title "Boutique du Système 5.0.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view v5.0.0 --json tagName,isDraft,assets,url
