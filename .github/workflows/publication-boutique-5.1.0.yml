@@ -1,0 +1,59 @@
+name: Publication Boutique 5.1.0
+on:
+  push:
+    branches: ['codex/publication-v5.1.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/catalogue' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'fd9b76a61c7e052eceda0fd2dbfaad5d6b25edc0'
+          persist-credentials: false
+      - name: Vérifier les 624 fichiers du module testé
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "fd9b76a61c7e052eceda0fd2dbfaad5d6b25edc0"
+          test "$(git rev-parse HEAD^{tree})" = "6c39fcb2f74ed4e5c7c36a67028192ee6961ec5b"
+          test "$(jq -r .version module.json)" = "5.1.0"
+          test "$(jq -r .id module.json)" = "last-horizon-catalogue"
+          git archive --format=zip --prefix=last-horizon-catalogue/ -o last-horizon-catalogue.zip HEAD README.md module.json app data fonts icons icons2d icons3d scripts styles templates
+          unzip -tq last-horizon-catalogue.zip
+          unzip -q last-horizon-catalogue.zip -d "$RUNNER_TEMP/paquet"
+          mod="$RUNNER_TEMP/paquet/last-horizon-catalogue"
+          cmp module.json "$mod/module.json"
+          test "$(find "$mod" -type f | wc -l)" -eq 624
+          digest="$(cd "$mod" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          test "$digest" = "9ab618eba3fa643c43e2900aa455ca0fc384db85822d797d84fb13bf7ee5625c"
+          sha256sum module.json last-horizon-catalogue.zip
+      - name: Publier sur le canal officiel de Foundry et Forge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/catalogue/git/ref/heads/main --jq .object.sha)" = "fd9b76a61c7e052eceda0fd2dbfaad5d6b25edc0"
+          test "$(gh api repos/blendbastien/catalogue/releases/latest --jq .tag_name)" = "v5.0.0"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Boutique du Système · 5.1.0
+
+          Ouvrez la boutique avec **Maj+B** ou le bouton **Boutique** des contrôles de pions. Ce raccourci est configurable dans Foundry.
+
+          - **Éveil et Médiéval** regroupent chacun 216 objets en 10 types. Choisissez un type, puis un sous-type pour accéder directement aux lames, sacs ou potions. La vitrine n’a plus de pages numérotées.
+          - La recherche couvre les rayons accessibles au personnage. Chaque type indique le nombre d’offres visibles. Sur petit écran, les types restent accessibles sous la recherche.
+          - Nouveau décor céleste, sceaux lumineux, repères de sélection et 48 nouvelles illustrations pour les armes, les protections et les soins.
+          - Les écrans Catalogue et Composer ont été retirés. Le MJ peut filtrer son stock par type et déplacer les offres depuis leur fiche ou par glisser-déposer.
+
+          **Mondes existants** — Le classement est automatique. Les offres, stocks, limites et historiques conservent leurs identifiants. Les données internes restent disponibles pour le Gacha, le Signal et les modules liés. Si votre monde ne possède pas encore les deux rayons, ouvrez **☰ → Ajouter un assortiment** en vue MJ. Les achats nécessitent un MJ connecté.
+
+          [Aperçu de la vitrine](https://github.com/blendbastien/catalogue/blob/v5.1.0/docs/boutique.webp) · [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Guide](https://github.com/blendbastien/catalogue/blob/v5.1.0/README.md)
+
+          Les six suites de tests tournent sous Chromium avec une simulation de Foundry VTT 13. La validation en partie multijoueur sur Forge reste distincte.
+          NOTES
+          gh release create v5.1.0 module.json last-horizon-catalogue.zip --target fd9b76a61c7e052eceda0fd2dbfaad5d6b25edc0 --title "Boutique du Système 5.1.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view v5.1.0 --json tagName,isDraft,assets,url
