@@ -1,8 +1,8 @@
 {
   "id": "last-horizon-catalogue",
   "title": "Boutique du Système – Manhwa",
-  "description": "Boutique du Système pour Foundry VTT 13. Accès par Maj+B, 432 articles classés par type et sous-type dans les rayons Éveil et Médiéval. Achat direct, panier, inventaire Manhwa Sheet et gestion des offres par le MJ.",
-  "version": "5.1.0",
+  "description": "Boutique du Système pour Foundry VTT 13. Accès par Maj+B. 432 articles classés par type et sous-type dans les rayons Éveil et Médiéval. Vue joueur, filtres par rang, achat direct, panier, inventaire Manhwa Sheet et gestion des offres par le MJ.",
+  "version": "5.2.0",
   "authors": [
     {
       "name": "Bastien"
@@ -43,7 +43,7 @@
     ]
   },
   "manifest": "https://github.com/blendbastien/catalogue/releases/latest/download/module.json",
-  "download": "https://github.com/blendbastien/catalogue/releases/download/v5.1.0/last-horizon-catalogue.zip",
+  "download": "https://github.com/blendbastien/catalogue/releases/download/v5.2.0/last-horizon-catalogue.zip",
   "url": "https://github.com/blendbastien/catalogue",
   "socket": true
 }

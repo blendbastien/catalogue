@@ -39,7 +39,7 @@
   }
   & .mk-top {
     padding:0 calc(2.2cqw + var(--ms-fs-r,0px)) 0 calc(2.2cqw + var(--ms-fs-l,0px));
-    gap:clamp(14px,3cqw,72px); flex:none; min-height:clamp(60px,10.5cqh,90px);
+    gap:clamp(14px,2.1cqw,44px); flex:none; min-height:clamp(60px,10.5cqh,90px);
     background:linear-gradient(100deg,#10356494,#05143196 38%,#041023d1); position:relative;
     box-shadow:0 10px 24px #02071940;
   }
@@ -56,21 +56,37 @@
   }
   & .mk-title h2 { font:700 clamp(23px,2.3cqw,34px)/1 var(--book); text-transform:uppercase; letter-spacing:.12em; text-shadow:0 0 16px #58aaff66; }
   & .mk-title small { font:600 11px/1 var(--book); color:var(--ice); display:block; letter-spacing:.4em; margin:4px 0 0 1px; }
-  & .mk-top nav { align-self:stretch; gap:2px; }
-  & .mk-top nav select { max-width:min(23cqw,290px); }
+  & .mk-top nav { gap:9px; flex:1; }
+  & .mk-top nav select { max-width:min(23cqw,290px); flex-shrink:1; }
   & .mk-top nav button {
-    flex:0 1 auto; height:100%; max-width:18cqw; padding:0 1.65cqw; position:relative;
-    border:0; border-radius:0; background:none; color:var(--muted); font:600 18px var(--book); letter-spacing:.02em;
+    --ink:var(--ice); --scene:linear-gradient(130deg,#1d4b80,#081936);
+    position:relative; flex:0 1 16cqw; justify-content:flex-start; isolation:isolate;
+    padding-inline:clamp(9px,1.15cqw,18px) 7px; height:clamp(43px,4.85cqw,62px);
+    border:1px solid color-mix(in srgb,var(--ink) 44%,#102445); border-radius:3px;
+    background:#07142b; color:color-mix(in srgb,var(--ink) 70%,white); gap:7px;
+    font:700 clamp(16px,1.74cqw,24px)/1 var(--book); letter-spacing:.025em; text-shadow:0 2px 6px #000;
   }
+  & .mk-top nav button::before {
+    content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; opacity:.72;
+    background:linear-gradient(90deg,#030d1edf 0%,#05112682 46%,transparent 72%),var(--scene) 78% 12% / cover no-repeat;
+  }
+  & .mk-top nav button[data-v=tlh-eveil] { --ink:#67eaff; --scene:url("../app/eveil.webp"); }
+  & .mk-top nav button[data-v=tlh-medieval] { --ink:#ffcc7c; --scene:url("../app/medieval.webp"); }
+  & .mk-top nav button svg { width:1em; height:1em; color:var(--ink); }
+  & .mk-top nav button:hover:enabled, & .mk-top nav button[aria-pressed=true] {
+    color:white; background:#0a1f37; border-color:var(--ink);
+  }
+  & .mk-top nav button:hover:enabled::before, & .mk-top nav button[aria-pressed=true]::before { opacity:1; }
   & .mk-top nav button[aria-pressed=true] {
-    background:linear-gradient(to top,#2785f644,transparent 88%); color:var(--ice); box-shadow:inset 0 -2px #69e1ff;
+    box-shadow:inset 0 -2px var(--ink),0 0 14px color-mix(in srgb,var(--ink) 20%,transparent);
   }
   & .mk-top nav button[aria-pressed=true]::after {
-    content:""; position:absolute; bottom:-2px; left:50%; width:7px; height:7px;
-    background:#bcf5ff; transform:rotate(45deg); box-shadow:0 0 10px 2px #48caff;
+    content:""; position:absolute; bottom:-4px; left:calc(50% - 4px); width:7px; height:7px;
+    background:#fff; border:1px solid var(--ink); transform:rotate(45deg); box-shadow:0 0 8px 2px var(--ink);
   }
   & .mk-user { margin-left:auto; justify-content:flex-end; }
-  & .mk-user select { max-width:13cqw; }
+  & .mk-user select { max-width:13cqw; width:clamp(116px,11cqw,162px); }
+  & select[data-k=viewAs] { color:#c1eaff; border-color:#376795; }
   & .mk-user button { padding:0 9px; }
   & .mk-user button[data-a=cart] { color:#b6edff; background:#102f53; border-color:#2b628b; }
   & .mk-user .or-gold { font-size:20px; margin-right:1cqw; }
@@ -102,13 +118,14 @@
     border-radius:0; border:1px solid transparent; background:linear-gradient(100deg,#102b5060,transparent);
     font:600 clamp(16px,1.53cqw,22px) var(--book); color:#bbd1ea;
   }
-  & .mk-types button svg { width:1.13em; height:1.13em; color:#8eb3d6; stroke-width:1.5; }
+  & .mk-types button .mk-symbol { width:1.24em; height:1.24em; }
+  & .mk-types button[aria-pressed=true] .mk-symbol { filter:drop-shadow(0 0 5px color-mix(in srgb,currentColor 42%,transparent)); }
   & .mk-types button small { font:500 .9em var(--book); margin-left:auto; color:#93b3d5; }
   & .mk-types button[aria-pressed=true] {
     color:white; border-color:#4dcfff9c; background:linear-gradient(110deg,#1274c49e,#153a7f61);
     box-shadow:inset 3px 0 #7af3ff,inset 0 0 16px #2b90ff54; text-shadow:0 0 10px #6ddcff80;
   }
-  & .mk-types button[aria-pressed=true] :is(svg,small) { color:var(--ice); }
+  & .mk-types button[aria-pressed=true] small { color:var(--ice); }
   & .mk-types button[aria-pressed=true]::after {
     content:""; position:absolute; right:-4px; top:calc(50% - 3px); width:6px; height:6px;
     background:#abf9ff; box-shadow:0 0 10px 2px #299bff; transform:rotate(45deg);
@@ -130,7 +147,7 @@
   }
   & .mk-heading h2 small { font:500 .69em var(--book); color:#90c7fb; letter-spacing:0; }
   & .mk-heading select { max-width:50%;height:32px; border:0;background:transparent;color:var(--ice); }
-  & .mk-heading [data-k=department] { display:none; }
+  & .mk-compact-type { display:none; }
   & .mk-grid {
     flex:1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
     grid-auto-rows:max-content; align-content:start; gap:clamp(8px,.9cqw,16px);
@@ -261,21 +278,47 @@
   & .mk-pop .g { flex-wrap:wrap; }
   & .mk-pop .g small { flex:0 0 100%; color:var(--muted); }
   & .mk-pop .g select { width:100%; }
-  & .mk-pop .g button { padding:0 7px; justify-content:center; }
-  & .mk-pop .g button.on { border-color:var(--rc); color:white; background:#1b4162; }
+  & .mk-pop .mk-ranks { display:grid; grid-template-columns:repeat(auto-fit,minmax(30px,1fr)); gap:5px; }
+  & .mk-pop .mk-ranks small { grid-column:1/-1; }
+  & .mk-pop .mk-ranks button {
+    min-width:0; width:100%; padding:0 1px; justify-content:center;
+    font:700 16px/1 var(--book); border-radius:3px; color:var(--rc);
+    background:color-mix(in srgb,var(--rc) 10%,#030f22);
+    border:1px solid color-mix(in srgb,var(--rc) 57%,transparent);
+  }
+  & .mk-pop .mk-ranks button:hover:enabled { color:var(--rc); border-color:var(--rc); background:color-mix(in srgb,var(--rc) 20%,#041127); }
+  & .mk-pop .mk-ranks button[aria-pressed=true], & .mk-pop .mk-ranks button[aria-pressed=true]:hover:enabled {
+    position:relative; color:#07101f; background:var(--rc); border-color:var(--rc);
+    box-shadow:0 0 10px color-mix(in srgb,var(--rc) 35%,transparent);
+  }
+  & .mk-pop .mk-ranks button[aria-pressed=true]::after {
+    content:""; position:absolute; bottom:3px; width:9px; height:2px; border-radius:2px; background:currentColor;
+  }
   & .mk-pop input[type=checkbox] { width:20px; height:20px; appearance:auto; }
   & .mk-pop button.or-primary { flex:none; justify-content:center; }
 
+  @container market (min-width:971px) and (max-width:1110px) {
+    & .mk-top:has(nav > :nth-child(3)) {
+      & .mk-title>span, & .mk-user button[data-a=cart] span { display:none; }
+      & nav select { max-width:110px; }
+      & nav button { gap:5px; padding-inline:8px; }
+    }
+  }
   @container market (max-width:970px) {
     & .mk-user button[data-a=tab] { display:none; }
     & .mk-top { gap:14px; }
     & .mk-title>span { width:26px;height:34px; }
     & .mk-title { gap:9px; }
-    & .mk-top nav button { padding-inline:10px; font-size:16px; }
+    & .mk-top nav button { padding-inline:8px; font-size:16px; gap:5px; }
+    & .mk-top nav button svg { display:none; }
+    & .mk-top nav { gap:6px; }
     & .mk-tools select { max-width:24%; font-size:12px; }
     & .mk-body { grid-template-columns:minmax(0,1fr) minmax(300px,38%); }
     & .mk-types, & .mk-heading h2 { display:none; }
-    & .mk-heading [data-k=department] { display:block; font-size:15px; font-weight:650; color:#e7f9ff; background:#0f3157; border:1px solid #3789b3; }
+    & .mk-compact-type { display:block; position:relative; width:calc(50% - 4px); }
+    & .mk-compact-type .mk-symbol { position:absolute; top:7px; left:9px; pointer-events:none; }
+    & .mk-heading [data-k=department] { display:block; width:100%; max-width:none; padding-left:34px;
+      font-size:15px; font-weight:650; color:#e7f9ff; background:#0f3157; border:1px solid #3789b3; }
     & .mk-heading select { width:calc(50% - 4px); font-size:13px; }
     & .mk-grid h3 { font-size:13px; }
     & .mk-user button[data-a=cart] span { display:none; }
@@ -286,10 +329,11 @@
   @container market (max-width:770px) {
     & .mk-body, & .mk-body:not(:has(.mk-types)) { grid-template-columns:100%; padding:12px; }
     & .mk-top { flex-wrap:wrap; padding-block:8px 0; row-gap:6px; }
-    & .mk-top nav { order:3; width:100%; height:40px; }
+    & .mk-top nav { order:3; flex:0 0 100%; padding-bottom:7px; }
     & .mk-top nav button { flex:1; max-width:none; }
-    & .mk-top nav select { width:100%; max-width:none; }
-    & .mk-user select { max-width:22cqw; }
+    & .mk-top nav select:only-child { width:100%; max-width:none; }
+    & .mk-top nav select:not(:only-child) { max-width:25%; padding-inline:3px; font-size:12px; }
+    & .mk-user select { max-width:26cqw; }
     & .mk-user button[data-a=cart] span { display:none; }
     & .or-detail { display:none; position:absolute; inset:0 0 0 auto; width:min(420px,100%); z-index:3; background-color:#06142c; }
     &:is([data-drawer=spot],[data-drawer=detail],[data-drawer=cart]) { & .or-detail, & .mk-return { display:flex; } & .mk-shade { display:block; } }
@@ -301,9 +345,9 @@
     & .mk-title h2 { font-size:18px; }
     & .mk-title small { font-size:9px; }
     & .mk-user { gap:4px; flex-wrap:wrap; }
-    & .mk-user select { height:31px; font-size:12px; }
+    & .mk-user select { height:31px; font-size:12px; padding-inline:4px; }
     & .mk-title { max-width:30%; }
-    & .mk-tools select[data-k=fSort] { max-width:28%; }
+    & .mk-tools select[data-k=fSort] { max-width:max(102px,28%); padding-inline:5px; }
     & .mk-user button { padding:0 7px; height:31px; }
     & .mk-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
     & .mk-tools { gap:5px; }
@@ -312,6 +356,14 @@
     & .mk-heading select { padding:0 5px; font-size:12px; }
     & .mk-heading [data-k=department] { font-size:13px; }
     & .mk-gm button { height:28px; }
+  }
+  @container market (max-width:358px) {
+    & .mk-pop .mk-ranks { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    & .mk-top:has(.mk-user select + .or-gold) {
+      & .mk-title h2 { display:none; }
+      & .mk-title>span { display:block; }
+      & .mk-user select { max-width:31cqw; }
+    }
   }
   @container market (max-height:655px) and (min-width:771px) {
     & button.mk-tile { padding-block:5px; gap:3px; }

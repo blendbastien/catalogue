@@ -11,10 +11,11 @@ import {
 } from "./sources.js";
 import { storefront, spotlight, batchSize } from "./market.js";
 import { addCollection } from "./collections.js";
-import { action, ic, equip, tagEntry, profile, gold } from "./rpg.js";
+import { action, ic, equip, tagEntry, profile, gold, color } from "./rpg.js";
 import {
   MOD,
   C,
+  cur,
   quote,
   esc,
   fmtFull,
@@ -26,6 +27,7 @@ import {
   tagsOf,
   entry,
   db,
+  rankColor,
   rankIdx,
   rarIdx,
   unitPrice,
@@ -42,6 +44,26 @@ import * as SFX from "./sfx.js";
 import { byWorld, byEpoch, lsGet, lsSet, weOpts, worldList, epochList } from "./shop-options.js";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 
+const PUBLIC_VIEW = "@player";
+const editorActions = new Set([
+  "admin",
+  "preset",
+  "world",
+  "source",
+  "sync",
+  "editObject",
+  "give",
+  "move",
+  "newInAisle",
+  "newBlock",
+  "editBlock",
+  "delBlock",
+  "upBlock",
+  "restockB",
+  "verify",
+  "editOffer",
+  "rmItem",
+]);
 const defaultFilters = () => ({
   ranks: [],
   sort: "default",
@@ -72,8 +94,9 @@ export class ShopApp extends ApplicationV2 {
       app.drawer = "";
     }
     if (opts.actor) {
-      app.actorId = opts.actor.id || opts.actor;
-      if (game.user.isGM) app.viewAs = app.actorId;
+      const id = opts.actor.id || opts.actor;
+      if (game.user.isGM) app.setView(id);
+      else app.actorId = id;
     }
     app.render({ force: true });
     return app;
@@ -99,27 +122,58 @@ export class ShopApp extends ApplicationV2 {
   get title() {
     return "Boutique";
   }
-  /** personnage qui achète (MJ : celui qu'il « voit comme », sinon aucun = vue MJ complète) */
+  // Le droit de changer de vue ne donne pas les commandes d’édition dans la vitrine.
+  get editing() {
+    return game.user.isGM && !this.viewAs;
+  }
+
   get actor() {
-    if (game.user.isGM) {
-      const a = this.viewAs ? game.actors.get(this.viewAs) : null;
-      return a || null;
-    }
+    if (game.user.isGM)
+      return this.viewAs && this.viewAs !== PUBLIC_VIEW ? game.actors.get(this.viewAs) || null : null;
     const l = myActors();
     return l.find((a) => a.id === this.actorId) || game.user.character || l[0] || null;
   }
+
   get buyer() {
-    if (game.user.isGM) return this.actor || game.actors.get(this.actorId) || null;
     return this.actor;
   }
 
   get shoppingAllowed() {
+    const buyer = this.buyer;
     return (
-      game.user.isGM ||
-      (game.settings.get(MOD, "playersCanBuy") &&
-        game.settings.get(MOD, "playersCanOpen") &&
-        (!this.buyer || hasShopSkill(this.buyer)))
+      !!buyer &&
+      game.settings.get(MOD, "playersCanBuy") &&
+      game.settings.get(MOD, "playersCanOpen") &&
+      hasShopSkill(buyer)
     );
+  }
+
+  setView(value) {
+    if (!game.user.isGM || this.viewAs === value) return;
+    this.closeMenu?.();
+    this.viewAs = value;
+    clearTimeout(this.searchTimer);
+    this.pendingSearch = null;
+    this.drawer = this.focused = this.q = this.iq = this.family = "";
+    this.cart = [];
+    this.seek = false;
+    this.f = defaultFilters();
+    this.page = 0;
+    this.qty = 1;
+    this._resetScroll = true;
+  }
+
+  viewSelector() {
+    if (!game.user.isGM) return "";
+    const actor = this.actor;
+    const people = myActors();
+    if (actor && !people.some((p) => p.id === actor.id)) people.push(actor);
+    const option = (id, label) =>
+      `<option value="${esc(id)}"${this.viewAs === id ? " selected" : ""}>${esc(label)}</option>`;
+    return `<select data-k="viewAs" aria-label="Vue de la boutique" title="${esc(actor?.name || (this.editing ? "Vue MJ" : "Vue joueur"))}">
+      ${option("", "Vue MJ")}${option(PUBLIC_VIEW, "Vue joueur")}
+      ${people.length ? `<optgroup label="Vue joueur avec personnage">${people.map((p) => option(p.id, p.name)).join("")}</optgroup>` : ""}
+    </select>`;
   }
 
   get stage() {
@@ -127,9 +181,14 @@ export class ShopApp extends ApplicationV2 {
   }
 
   async _renderHTML() {
-    if (!game.user.isGM && !game.settings.get(MOD, "playersCanOpen")) {
+    if (game.user.isGM && this.viewAs && !this.actor) this.setView(PUBLIC_VIEW);
+    if (!this.editing && !game.settings.get(MOD, "playersCanOpen")) {
+      this.drawer = this.focused = "";
       this.cart = [];
-      return '<div class="mk"><div class="mk-empty">La boutique est fermée.</div></div>';
+      this.selectRow = this.offerQuote = null;
+      this.liveRows = new Map();
+      this.onSale = new Map();
+      return `<div class="mk"><div class="mk-empty">La boutique est fermée.${this.viewSelector()}</div></div>`;
     }
     // Une mise à jour du stock peut arriver pendant les 125 ms d’attente de recherche.
     if (this.pendingSearch?.isConnected) {
@@ -142,25 +201,26 @@ export class ShopApp extends ApplicationV2 {
     }
     await C.loadBase();
     const s = shop(),
-      gm = game.user.isGM,
+      gm = this.editing,
       a = this.actor,
-      buyer = a || (gm && game.actors.get(this.actorId)) || null;
-    const owns = buyer && (gm || buyer.isOwner) && game.system.id === "manhwa-sheet";
+      buyer = a;
+    const owns = buyer && (game.user.isGM || buyer.isOwner) && game.system.id === "manhwa-sheet";
     const tabs = [["shop", "store", "Boutique"], ...(owns ? [["pack", "box-open", "Inventaire"]] : [])];
     if (!tabs.some(([key]) => key === this.tab)) this.tab = "shop";
-    if (this.buyerKey !== buyer?.uuid) {
+    if (this.buyerKey !== buyer?.uuid || this.lastMode !== this.viewAs) {
       this.cart = [];
       this.page = 0;
       this.aisle = this.dept = this.sub = "";
       this._resetScroll = true;
       this.buyerKey = buyer?.uuid;
+      this.lastMode = this.viewAs;
       this.focused = "";
       this.qty = 1;
       this.drawer = "";
     }
     const balance = this.balance(),
       cartN = this.cart.reduce((n, x) => n + x.q, 0);
-    const visible = this.stage || this.cart.length ? visibleFor(a, s) : [];
+    const visible = this.stage || this.cart.length ? visibleFor(a, s, undefined, !gm) : [];
     this.liveRows = new Map();
     this.onSale = new Map();
     const wanted = new Set(this.cart.map((l) => l.k));
@@ -239,7 +299,7 @@ export class ShopApp extends ApplicationV2 {
           eq.active ? "Déséquiper" : "Équiper",
           `data-item="${esc(doc.id)}" class="or-primary"`,
         );
-    } else if (game.user.isGM) {
+    } else if (this.editing) {
       const world = worldItemLabel(e);
       if (world) controls += action("world", "box", world, 'class="sy-model"');
       if (!e.missing && !it?.tag) controls += action("give", "gift", "Donner");
@@ -255,7 +315,7 @@ export class ShopApp extends ApplicationV2 {
     }
     return (
       head +
-      `<div class="or-reading" data-scroll="article">${profile(row, s)}</div>
+      `<div class="or-reading" data-scroll="article">${profile(row, s, this.editing)}</div>
       <footer class="or-checkout" data-b="${esc(block?.id)}" data-k="${esc(it?.k)}" data-id="${esc(e.id)}">
         ${it ? this.checkout(row) : ""}
         ${controls ? `<div class="or-manage">${controls}</div>` : ""}
@@ -360,7 +420,19 @@ export class ShopApp extends ApplicationV2 {
     this.busy = true;
     this.patchDetails();
     try {
-      const r = await buy(buyer, lines);
+      if (game.user.isGM) {
+        const amount = lines.reduce((sum, line) => sum + line.expected, 0);
+        const price = C.buyMapping().deduct === false ? "" : ` pour <b>${fmtFull(amount)} ${esc(cur())}</b>`;
+        const confirmed = await DialogV2.confirm({
+          window: { title: "Confirmer l’achat" },
+          classes: ["bq-dlg"],
+          content: `<p>Valider cet achat réel${price} pour <b>${esc(buyer.name)}</b> ? La fiche et le stock seront mis à jour.</p>`,
+          defaultYes: false,
+          rejectClose: false,
+        });
+        if (!confirmed || !this.rendered || buyer.uuid !== this.buyer?.uuid || !this.shoppingAllowed) return;
+      }
+      const r = await buy(buyer, lines, true);
       if (r?.ok) {
         SFX.coins(lines.reduce((sum, l) => sum + l.q, 0));
         if (buyer.uuid === this.buyer?.uuid) {
@@ -408,17 +480,24 @@ export class ShopApp extends ApplicationV2 {
     (buttons[idx]?.disabled ? buttons[idx ^ 1] : buttons[idx])?.focus({ preventScroll: true });
   }
   whoHTML(s, a, buyer) {
-    const gm = game.user.isGM;
-    const L = myActors();
-    if (gm && !a)
+    if (this.editing)
       return `<div class="bq-who gm"><span class="bq-lv" style="--lc:#e9cf8e"><i class="fa-solid fa-crown"></i>Vue MJ</span></div>`;
+    if (game.user.isGM && !a)
+      return `<div class="bq-who"><b>Vue joueur</b><span>${esc(s.levels[0].n)} · Sans personnage</span></div>`;
+    const L = game.user.isGM ? [] : myActors();
     const sel =
-      !gm && L.length > 1
+      L.length > 1
         ? `<i class="bq-nmi fa-solid fa-user-astronaut"></i><select data-k="actor" class="nmsel">${L.map((x) => `<option value="${x.id}"${x.id === buyer?.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`
         : `<b class="nm"><i class="fa-solid fa-user-astronaut"></i><span>${esc(buyer?.name || "—")}</span></b>`;
     const lv = levelOf(buyer);
     const L0 = s.levels[lv - 1];
-    const can = hasShopSkill(buyer);
+    const reason = !buyer
+      ? "Choisis un personnage pour acheter."
+      : !game.settings.get(MOD, "playersCanBuy")
+        ? "Achats fermés."
+        : !hasShopSkill(buyer)
+          ? "Compétence requise · " + game.settings.get(MOD, "shopSkill")
+          : "";
     const tags = tagsOf(buyer, s).sort((x, y) => (y.rarity || 0) - (x.rarity || 0));
     const MAXB = 4;
     const shown = tags.slice(0, MAXB),
@@ -426,7 +505,7 @@ export class ShopApp extends ApplicationV2 {
     const badge = (t) =>
       `<span class="bq-tagb" style="--tc:${esc(t.color || TAG_RARITY[t.rarity || 0][1])}" data-tooltip="${esc(`<b>${t.name}</b><br>${TAG_RARITY[t.rarity || 0][0]}${t.desc ? `<br>${t.desc}` : ""}`)}"><i class="fa-solid ${esc(t.icon || "fa-tag")}"></i>${esc(t.name)}</span>`;
     return `<div class="bq-who">${sel}<span class="bq-lv" style="--lc:${esc(L0.c)}" data-tooltip="Niveau de boutique ${lv} / 10"><i class="fa-solid fa-ranking-star"></i>${esc(L0.n)}</span>
-      ${can ? "" : `<span class="bq-warn" data-tooltip="Il faut la compétence « ${esc(game.settings.get(MOD, "shopSkill"))} » pour acheter."><i class="fa-solid fa-eye"></i>Consultation</span>`}
+      ${reason ? `<span class="bq-warn" data-tooltip="${esc(reason)}"><i class="fa-solid fa-eye"></i>Consultation</span>` : ""}
       <span class="bq-tags">${shown.map(badge).join("")}${more.length ? `<span class="bq-more" tabindex="0">+${more.length}<span class="bq-morelist">${more.map(badge).join("")}</span></span>` : ""}</span></div>`;
   }
   fCount() {
@@ -441,7 +520,7 @@ export class ShopApp extends ApplicationV2 {
   filtersHTML() {
     const d = db();
     return `<div class="bq-filters">
-    <div class="g"><small>Rang</small>${(d.ranks || []).map((r) => `<button class="bq-chip${this.f.ranks.includes(r.id) ? " on" : ""}" data-a="fRank" data-v="${esc(r.id)}" style="--rc:${esc(r.color)}">${esc(r.id)}</button>`).join("")}</div>
+    <div class="g mk-ranks" role="group" aria-label="Rang"><small>Rang</small>${(d.ranks || []).map((r) => `<button type="button" class="bq-chip" aria-pressed="${this.f.ranks.includes(r.id)}" data-a="fRank" data-v="${esc(r.id)}" style="--rc:${color(r.color || rankColor(r.id))}">${esc(r.id)}</button>`).join("")}</div>
     <div class="g"><small>Rareté</small><select data-k="fRar"><option value="">Toutes</option>${(d.rars || []).map((r) => `<option${this.f.rar === r.name ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></div>
     <div class="g"><small>Monde</small><select data-k="fWorld">${weOpts(this.f.world, "Tous", "(sans monde)", worldList())}</select></div>
     <div class="g"><small>Époque</small><select data-k="fEpoch">${weOpts(this.f.epoch, "Toutes", "(sans époque)", epochList())}</select></div>
@@ -579,7 +658,7 @@ export class ShopApp extends ApplicationV2 {
       const card = ev.target.closest(".or-item");
       if (!card) return;
       ev.preventDefault();
-      if (game.user.isGM && this.tab !== "pack") this.ctxMenu(card, ev);
+      if (this.editing && this.tab !== "pack") this.ctxMenu(card, ev);
       else this.select(card.dataset.ref);
     });
     root.addEventListener("keydown", (ev) => {
@@ -648,7 +727,7 @@ export class ShopApp extends ApplicationV2 {
       }
       if (el.matches("select[data-k],input[type=checkbox][data-k]")) this.field(el.dataset.k, el);
     });
-    if (!game.user.isGM) return;
+    if (!this.editing) return;
     root.addEventListener("dragstart", (ev) => {
       const card = ev.target.closest('[draggable="true"]');
       const id = card?.dataset.id || this.liveRows.get(card?.dataset.ref)?.it?.id;
@@ -688,6 +767,7 @@ export class ShopApp extends ApplicationV2 {
   }
 
   async link(bid, uuid) {
+    if (!this.editing) return;
     const key = uuid ? await linkSource(bid, uuid) : await pickSource(bid);
     if (!key || typeof key !== "string") return;
     this.aisle = bid;
@@ -731,10 +811,8 @@ export class ShopApp extends ApplicationV2 {
       return this.render();
     }
     if (k === "viewAs") {
-      this.viewAs = v;
-      this.actorId = v;
-      this.drawer = "";
-      this.cart = [];
+      if (!game.user.isGM) return;
+      this.setView(v);
       return this.render();
     }
     if (k === "fRar") this.f.rar = v;
@@ -755,6 +833,7 @@ export class ShopApp extends ApplicationV2 {
     return this.render();
   }
   async act(a, el, ev) {
+    if (editorActions.has(a) && !this.editing) return;
     const s = shop(),
       bid = el.closest("[data-b]")?.dataset.b,
       k = el.closest("[data-k]")?.dataset.k;
@@ -1007,7 +1086,7 @@ export class ShopApp extends ApplicationV2 {
   }
   /** Le déplacement conserve la clé de l’offre, son stock et ses limites. */
   async addTo(bid, id, fromK) {
-    if (!game.user.isGM) return;
+    if (!this.editing) return;
     const s = shop();
     if (fromK && findItem(s, fromK)?.b.id === bid) return;
     if (fromK) {
@@ -1060,6 +1139,7 @@ export class ShopApp extends ApplicationV2 {
   }
 
   ctxMenu(card, ev) {
+    if (!this.editing) return;
     document.getElementById("bq-ctx")?.remove();
     const k = card.dataset.k;
     const f = k ? findItem(shop(), k) : null;
@@ -1091,7 +1171,7 @@ export class ShopApp extends ApplicationV2 {
     document.addEventListener("pointerdown", out, true);
     m.addEventListener("click", async (e2) => {
       const a = e2.target.closest("[data-c]")?.dataset.c;
-      if (!a) return;
+      if (!a || !this.editing) return;
       close();
       if (a === "info") {
         this.select(card.dataset.ref);
@@ -1179,6 +1259,10 @@ for (const hook of ["createSetting", "updateSetting", "deleteSetting"])
       }
     }
   });
+Hooks.on("deleteActor", (actor) => {
+  const app = ShopApp.instance;
+  if (app?.viewAs === actor.id || app?.buyerKey === actor.uuid) soon();
+});
 Hooks.on("updateActor", (actor, ch) => {
   const a = ShopApp.instance;
   if (!a?.rendered) return;

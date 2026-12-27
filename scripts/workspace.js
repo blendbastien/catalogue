@@ -1,8 +1,7 @@
 /* L’inventaire est chargé uniquement à la demande du propriétaire. */
 import { action, ic, itemCard, inventoryRows, gold } from "./rpg.js";
-import { MOD, esc, nrm, myActors } from "./shop-data.js";
+import { MOD, esc, nrm } from "./shop-data.js";
 import { decorHTML, themeOf } from "./themes.js";
-const option = (v, label, sel) => `<option value="${esc(v)}"${v === sel ? " selected" : ""}>${esc(label)}</option>`;
 const empty = (msg) => `<p class="or-empty">${esc(msg)}</p>`;
 function paged(app, rows, size) {
   if (!rows.length) return "";
@@ -33,14 +32,8 @@ export function workspace(app, { s, a, buyer, gm, balance, cartN, tabs }) {
   const top = `<header class="or-top">
       <nav>${tabs.map(([k, glyph, label]) => action("tab", glyph, label, `data-v="${k}" aria-pressed="${app.tab === k}"`)).join("")}</nav>
       <div class="or-topend">
-        ${
-          gm
-            ? `<select data-k="viewAs" aria-label="Voir comme"><option value="">Vue MJ</option>${myActors()
-                .map((x) => option(x.id, x.name, app.viewAs))
-                .join("")}</select>
-        ${action("admin", "sliders", "Gestion")}`
-            : ""
-        }
+        ${app.viewSelector()}
+        ${gm ? action("admin", "sliders", "Gestion") : ""}
         ${buyer ? `<div class="or-balance">${gold(balance, true)}</div>` : ""}
         ${app.shoppingAllowed ? action("cart", "cart-shopping", `Panier${cartN ? " · " + cartN : ""}`, `aria-pressed="${app.drawer === "cart"}"`) : ""}
       </div>

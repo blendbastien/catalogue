@@ -107,7 +107,7 @@ export function itemCard({ref, e, price, doc}, selected) {
 const fact = (text, value) => (value === undefined || value === null || value === "") ? "" : `<div><dt>${esc(text)}</dt><dd>${esc(value)}</dd></div>`;
 const attribute = (name, value, icon) => value ? `<section class="or-attr"><strong>${ic(icon)} ${esc(name)}</strong><p>${esc(value)}</p></section>` : "";
 
-export function profile(row, s) {
+export function profile(row, s, editing = false) {
   const {e, doc, it} = row;
   const rpg = doc ? rpgOf(doc) : e.rpg;
   const desc = doc ? plain(doc.system.description) : e.desc;
@@ -135,7 +135,7 @@ export function profile(row, s) {
       ${it ? fact("Stock",it.restock ? "En réapprovisionnement" : it.stock != null && it.stock !== "" ? fmtFull(it.stock) : "Illimité")
         + fact("Limite",Number(it.limit) ? `${row.used || 0} / ${it.limit} par personnage` : "")
         + fact("Offre",dealLabel(it.deal)) + fact("Prix initial",row.price < basePrice(it) ? fmtFull(basePrice(it))+" "+cur() : "") : ""}
-      ${game.user.isGM && e.direct ? fact("Source",e.missing ? "Indisponible" : e.src?.startsWith("Compendium.") ? "Compendium" : "Objets du monde") : ""}
+      ${editing && e.direct ? fact("Source",e.missing ? "Indisponible" : e.src?.startsWith("Compendium.") ? "Compendium" : "Objets du monde") : ""}
     </dl>
   </div>`;
 }

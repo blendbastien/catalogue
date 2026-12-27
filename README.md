@@ -1,17 +1,26 @@
-# Boutique du Système · Manhwa 5.1.0
+# Boutique du Système · Manhwa 5.2.0
 
-Pour Foundry VTT 13 et Manhwa Sheet. [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Archive 5.1.0](https://github.com/blendbastien/catalogue/releases/download/v5.1.0/last-horizon-catalogue.zip) · [Notes de version](https://github.com/blendbastien/catalogue/releases/tag/v5.1.0)
+Pour Foundry VTT 13 et Manhwa Sheet. [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Archive 5.2.0](https://github.com/blendbastien/catalogue/releases/download/v5.2.0/last-horizon-catalogue.zip) · [Notes de version](https://github.com/blendbastien/catalogue/releases/tag/v5.2.0)
 
 ## Ouvrir la boutique
 
-Appuyez sur **Maj+B** ou cliquez sur **Boutique** dans les contrôles de pions. Ce raccourci est modifiable dans Foundry. Le menu ☰ permet de changer de personnage.
+Appuyez sur **Maj+B** ou cliquez sur **Boutique** dans les contrôles de pions. Ce raccourci est modifiable dans Foundry. Un joueur qui possède plusieurs personnages peut changer de fiche dans le menu ☰.
 
-1. Choisissez **Éveil** ou **Médiéval** en haut de la fenêtre.
-2. Choisissez le type à gauche. Sur une fenêtre étroite, le sélecteur se trouve sous la recherche. Les nombres correspondent aux offres que le personnage peut voir.
+1. En haut, choisissez **Éveil** (portail bleu) ou **Médiéval** (château doré). Un losange lumineux indique le rayon actif.
+2. Choisissez le type à gauche à l’aide des icônes colorées. Sur une fenêtre étroite, le sélecteur se trouve sous la recherche. Les nombres correspondent aux offres que le personnage peut voir.
 3. Parcourez les groupes ou choisissez directement un sous-type. Par exemple, **Éveil → Exploration → Sacs** donne accès aux sacs de collecte. **Médiéval → Armes → Lames** donne accès aux épées et aux couteaux.
 4. La recherche couvre tous les rayons accessibles. Le menu de tri propose également le prix, le nom, le rang, le monde et l’époque.
+5. Ouvrez **Filtres** et sélectionnez un ou plusieurs rangs. Les lettres reprennent leur couleur historique de F à SSS ou la couleur configurée par le MJ. Les rangs cochés ont un fond plein et un trait sous la lettre.
 
-![Vue joueur des armes de l’Éveil dans la boutique](https://raw.githubusercontent.com/blendbastien/catalogue/v5.1.0/docs/boutique.webp)
+![Vue joueur des armes de l’Éveil dans la boutique](https://raw.githubusercontent.com/blendbastien/catalogue/v5.2.0/docs/boutique.webp)
+
+## Voir la boutique comme un joueur
+
+Les joueurs arrivent directement dans la boutique sans commandes d’édition. Le sélecteur de vue en haut à droite est réservé au MJ.
+
+- **Vue joueur** affiche les offres publiques du premier niveau, sans personnage. Les achats sont désactivés.
+- **Choisir un personnage** dans la liste affiche les offres, l’or et l’inventaire accessibles à ce personnage. Ses restrictions s’appliquent. Un achat confirmé par le MJ est réel et modifie sa fiche.
+- **Vue MJ** rétablit les commandes de gestion, les menus contextuels et le glisser-déposer. Changer de vue vide le panier en cours.
 
 ## Les assortiments
 
@@ -22,7 +31,7 @@ Chaque rayon contient dix types d’objets. Les armes et armures côtoient les s
 | Éveil | 173 | 32 | 11 | 2 à 298 G | Dague de givre du chasseur, boussole de faille, bento de la garde de nuit |
 | Médiéval | 173 | 29 | 14 | 2 à 264 G | Épée de fer, rondache du guet, carte des sept gués |
 
-Les deux rayons comptent chacun 216 articles. Les paliers par défaut en révèlent 173 dès le niveau Novice et la totalité au niveau Apprenti. Les 432 descriptions proposent des usages en jeu. Le MJ arbitre leurs effets narratifs. Les prix, les quantités et les capacités des sacs sont transmis à la fiche. Cette version ajoute 48 illustrations d’armes, de protections et de soins. Certains articles d’une même famille partagent encore un dessin.
+Les deux rayons comptent chacun 216 articles. Les paliers par défaut en révèlent 173 dès le niveau Novice et la totalité au niveau Apprenti. Les 432 descriptions proposent des usages en jeu. Le MJ arbitre leurs effets narratifs. Les prix, les quantités et les capacités des sacs sont transmis à la fiche. Les armes, les protections et les soins disposent de 48 illustrations. Certains articles d’une même famille partagent encore un dessin.
 
 **Mise à jour d’un monde existant** — Sauvegardez le monde avant la mise à jour. L’identifiant `last-horizon-catalogue` est conservé. Si la boutique est déjà enregistrée, le MJ peut ouvrir **☰ → Ajouter un assortiment**, puis choisir **Éveil** ou **Médiéval**. Chaque ajout conserve les offres en place, ignore les références retirées et évite les doublons. Un rayon déjà installé ne sera pas rempli à nouveau si vous en retirez des articles. Une nouvelle boutique utilise les deux rayons par défaut. Aucun import en masse dans les objets du monde.
 
@@ -46,11 +55,11 @@ Un MJ doit être connecté. La compétence demandée par défaut est **Accès à
 
 Les écrans Catalogue et Composer ont été retirés. Les anciens raccourcis du catalogue mènent à la boutique. Les offres déjà enregistrées sont classées automatiquement à l’affichage. Les références utilisées par d’autres modules restent disponibles via l’API.
 
-Pour revenir à la version précédente, réinstallez le [manifeste 5.0.0](https://github.com/blendbastien/catalogue/releases/download/v5.0.0/module.json) et restaurez la sauvegarde préalable.
+Pour revenir à la version précédente, réinstallez le [manifeste 5.1.0](https://github.com/blendbastien/catalogue/releases/download/v5.1.0/module.json) et restaurez la sauvegarde préalable.
 
 ## Vérifications
 
-Les tests du dépôt simulent les services Foundry dans Chromium avec les objets du module. Ils couvrent les achats, les retours arrière, les sources Foundry, les filtres, les contrôles d’accès, les deux assortiments et les dimensions de fenêtre. La validation en partie multijoueur sur Forge reste distincte.
+Les tests du dépôt simulent les services Foundry dans Chromium avec les objets du module. Ils couvrent les achats, les retours arrière, les sources Foundry, les filtres, les contrôles d’accès, la vue joueur avec et sans personnage, les couleurs des rangs, les deux assortiments et les dimensions de fenêtre. La validation en partie multijoueur sur Forge reste distincte.
 
 Avec Python 3.10+ et Playwright pour Python, depuis la racine du dépôt, lancez les tests avec les commandes suivantes.
 

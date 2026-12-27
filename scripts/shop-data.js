@@ -209,8 +209,8 @@ export function dealLabel(d) { if (!d?.k) return ""; const n = Number(d.n) || 2,
 export function promoLeft(p) { if (!p?.on) return ""; const d = Number(p.days) || 0, h = Number(p.hours) || 0; if (d > 1) return `${d} jours`; if (d === 1 && h) return `${h} h`; if (d === 1) return "Dernier jour"; return h ? `${h} h` : ""; }
 
 /* ── accès : bloc et objet pour un personnage ── */
-export function blockAccess(a, b, s = readShop()) {
-  if (game.user.isGM && !a) return { ok: true };
+export function blockAccess(a, b, s = readShop(), asPlayer = false) {
+  if (!asPlayer && game.user.isGM && !a) return { ok: true };
   if (b.hidden) return { ok: false, why: "hidden", silent: true };
   if (b.event && nrm(b.event) !== nrm(s.event)) return { ok: false, why: "event", silent: true };
   const to = b.to || {}; if ((to.actors?.length || to.groups?.length) && !(to.actors || []).includes(a?.uuid) && !(to.groups || []).some(g => inGroup(a, g, s))) return { ok: false, why: "target", silent: true };
@@ -222,14 +222,33 @@ export function blockAccess(a, b, s = readShop()) {
   }
   return { ok: true };
 }
-export function itemAccess(a, it, s = readShop(), article = null) { if (it.tag || (game.user.isGM && !a)) return { ok: true }; const need = levelFor(article || entry(it.id), s); if (need > levelOf(a)) return { ok: false, why: "lv", need }; return { ok: true }; }
-/** blocs et objets visibles par un personnage (le MJ sans personnage voit tout) */
-export function visibleFor(a, s = shop(), mode = game.settings.get(MOD, "lockedMode")) {
+export function itemAccess(a, it, s = readShop(), article = null, asPlayer = false) {
+  if (it.tag || (!asPlayer && game.user.isGM && !a)) return { ok: true };
+  const need = levelFor(article || entry(it.id), s);
+  return need > levelOf(a) ? { ok: false, why: "lv", need } : { ok: true };
+}
+
+// Le MJ sans fiche peut aussi consulter les offres publiques d’un novice.
+// Cette visite ne crée aucun acteur temporaire et n’expose aucun modèle manquant.
+export function visibleFor(a, s = shop(), mode = game.settings.get(MOD, "lockedMode"), asPlayer = false) {
+  const full = !asPlayer && game.user.isGM && !a;
   const out = [];
-  for (const b of s.blocks) { const ba = blockAccess(a, b, s); if (!ba.ok && (ba.silent || mode === "hide")) continue;
-    const items = []; for (const it of b.items || []) { const e = it.tag ? null : entry(it.id); if (!it.tag && (!e || e.missing)) { if (game.user.isGM && !a) items.push({ it, e, lock: null }); continue; }
-      const ia = ba.ok ? itemAccess(a, it, s, e) : ba; if (!ia.ok && mode === "hide") continue; items.push({ it, e, lock: ia.ok ? null : ia }); }
-    if (!items.length && !(game.user.isGM && !a)) continue; out.push({ b, lock: ba.ok ? null : ba, items }); }
+  for (const b of s.blocks) {
+    const ba = blockAccess(a, b, s, asPlayer);
+    if (!ba.ok && (ba.silent || mode === "hide")) continue;
+    const items = [];
+    for (const it of b.items || []) {
+      const e = it.tag ? null : entry(it.id);
+      if (!it.tag && (!e || e.missing)) {
+        if (full) items.push({it, e, lock:null});
+        continue;
+      }
+      const ia = ba.ok ? itemAccess(a, it, s, e, asPlayer) : ba;
+      if (!ia.ok && mode === "hide") continue;
+      items.push({it, e, lock: ia.ok ? null : ia});
+    }
+    if (items.length || full) out.push({b, lock: ba.ok ? null : ba, items});
+  }
   return out;
 }
 export const findItem = (s, k) => { for (const b of s.blocks) { const it = (b.items || []).find(x => x.k === k); if (it) return { b, it }; } return null; };
@@ -242,7 +261,7 @@ export function quote(it, b, q) {
   const count = it.tag || entry(it.id)?.cosm ? 1 : Number(q);
   return { k: it.k, q: count, expected: totalPrice(it, b, count), offerId: it.tag || it.id };
 }
-export async function buy(actor, lines) {
+export async function buy(actor, lines, asPlayer = false) {
   if (!actor) return { ok: false, msg: "Aucun personnage." };
   const current = readShop();
   const order = lines.map(l => {
@@ -251,15 +270,17 @@ export async function buy(actor, lines) {
     const x = quote(f.it, f.b, l.q);
     return { ...x, expected: l.expected ?? x.expected, offerId: l.offerId ?? x.offerId };
   });
-  const r = await C.gmDo("shopBuy", { actor: actor.uuid, lines: order });
+  const r = await C.gmDo("shopBuy", { actor: actor.uuid, lines: order, asPlayer });
   if (r?.msg) ui.notifications[r.ok ? "info" : "warn"](r.msg); return r;
 }
-async function handleBuy({ actor: uuid, lines }, userId) {
+async function handleBuy({ actor: uuid, lines, asPlayer }, userId) {
   const user = game.users.get(userId); const actor = await fromUuid(uuid); if (!user || !actor) return { ok: false, msg: "Personnage introuvable." };
   if (actor.documentName !== "Actor") return { ok: false, msg: "Personnage invalide." };
-  if (!user.isGM && (!game.settings.get(MOD, "playersCanOpen") || !game.settings.get(MOD, "playersCanBuy"))) return { ok: false, msg: "Les achats sont fermés." };
+  // Un client ne peut que demander des contrôles supplémentaires.
+  const checkPlayer = !user.isGM || asPlayer === true;
+  if (checkPlayer && (!game.settings.get(MOD, "playersCanOpen") || !game.settings.get(MOD, "playersCanBuy"))) return { ok: false, msg: "Les achats sont fermés." };
   if (!user.isGM && !actor.testUserPermission(user, "OWNER")) return { ok: false, msg: "Ce personnage n'est pas à toi." };
-  if (!user.isGM && !hasShopSkill(actor)) return { ok: false, msg: `Il faut la compétence « ${game.settings.get(MOD, "shopSkill")} » pour acheter.` };
+  if (checkPlayer && !hasShopSkill(actor)) return { ok: false, msg: `Il faut la compétence « ${game.settings.get(MOD, "shopSkill")} » pour acheter.` };
   if (!Array.isArray(lines) || !lines.length) return { ok: false, msg: "Rien à acheter." };
   await C.getDBAsync(); const M = C.buyMapping(); const cr = cur();
   return C.actorLock(actor, () => C.withLock(SHOP_LOCK, async () => {
@@ -273,7 +294,7 @@ async function handleBuy({ actor: uuid, lines }, userId) {
       if (!it.tag && (!e || e.missing)) return { ok: false, msg: e?.noPrice ? "Prix à confirmer par le MJ." : "Objet introuvable." };
       if (it.tag && !s.tags.some(t => t.id === it.tag)) return { ok: false, msg: "Étiquette introuvable." };
       if (l.offerId !== undefined && l.offerId !== (it.tag || it.id)) return { ok: false, msg: "L’offre a changé." };
-      if (!user.isGM) { const ba = blockAccess(actor, b, s); if (!ba.ok) return { ok: false, msg: `« ${b.name} » n'est pas accessible.` }; const ia = itemAccess(actor, it, s); if (!ia.ok) return { ok: false, msg: `Niveau insuffisant pour ${e?.n}.` }; }
+      if (checkPlayer) { const ba = blockAccess(actor, b, s); if (!ba.ok) return { ok: false, msg: `« ${b.name} » n'est pas accessible.` }; const ia = itemAccess(actor, it, s); if (!ia.ok) return { ok: false, msg: `Niveau insuffisant pour ${e?.n}.` }; }
       const name = it.tag ? (s.tags.find(t => t.id === it.tag)?.name || "Étiquette") : e.n;
       if (it.tag && (st.tags || []).includes(it.tag)) return { ok: false, msg: `Tu as déjà l'étiquette « ${name} ».` };
       const q = it.tag || e?.cosm ? 1 : l.q;
@@ -301,7 +322,7 @@ async function handleBuy({ actor: uuid, lines }, userId) {
     const goldPath = M.actorGoldPath, gold = Number(foundry.utils.getProperty(actor, goldPath));
     const debit = total > 0 && M.deduct !== false;
     if (debit && !Number.isFinite(gold)) return { ok: false, msg: "Portefeuille introuvable sur la fiche." };
-    if (debit && gold < total && !user.isGM) return { ok: false, msg: `Fonds insuffisants : ${fmtFull(gold)} ${cr} pour ${fmtFull(total)} ${cr}.` };
+    if (debit && gold < total && checkPlayer) return { ok: false, msg: `Fonds insuffisants : ${fmtFull(gold)} ${cr} pour ${fmtFull(total)} ${cr}.` };
     const made = [], unlocked = [], newTags = [...(st.tags || [])];
     let stockWritten = false, paid = false, limitsWritten = false;
     try {

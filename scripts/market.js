@@ -1,7 +1,7 @@
 /* Le classement part exclusivement des offres visibles par le personnage. */
 import { department } from "./departments.js";
 import { action, art, gold, tagEntry, tone } from "./rpg.js";
-import { MOD, esc, nrm, cur, fmtFull, myActors, unitPrice, dealLabel, basePrice } from "./shop-data.js";
+import { MOD, esc, nrm, cur, fmtFull, unitPrice, dealLabel, basePrice } from "./shop-data.js";
 import { worldPass } from "./worlds.js";
 import { worldItemLabel } from "./sources.js";
 import { collections } from "./collections.js";
@@ -18,21 +18,43 @@ const glyphs = {
   close: "M5 5l14 14m0-14L5 19",
   info: "M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M12 11v6M12 7v.5",
   bag: "M3 8h18v13H3zM8 11V7a4 4 0 0 1 8 0v4",
-  weapon: "M3 21l5-5m-4-4 8 8m-6-6L17 3l4-1-1 5L10 18M12 12l5-5M2 19l3 3",
-  armor: "M12 2c2 2 6 3 9 3v6c0 5-6 10-9 11-3-1-9-6-9-11V5c3 0 7-1 9-3Zm0 5v10M8 11h8",
-  care: "M9 3h6m-5 0v5a7 7 0 1 0 4 0V3m-8 9h12m-6 2v4m-2-2h4",
-  food: "M12 9c-9-6-13 6-4 12l4-1 4 1c9-6 5-18-4-12Zm0 0Q11 3 7 3m6 3q0-5 6-4-1 5-6 4Z",
-  travel: "M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0Zm-5-4-3 5-5 3 3-5Zm-4-7v3m0 16v3",
-  craft: "M5 6l4-4 9 3-3 3 3 3 2-1 2 3-5 5-3-2 1-2-3-3-9 10-2-2 9-10-2-2Z",
-  magic: "M12 2l7 6-7 14L5 8Zm-7 6h14m-7-6L9 8l3 14 3-14-3-6M2 13l4 6m16-6-4 6",
-  knowledge: "M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15M6 9l2 .5M6 13l2 .5",
-  life: "M2 11 12 3l10 8M5 10v11h14V10m-9 11v-7h4v7",
-  companion:
-    "M6 16q6-10 12 0c3 6-2 5-6 4-4 1-9 2-6-4ZM3 8a1.5 2 0 1 0 .1 0M9 3a1.5 2 0 1 0 .1 0M15 3a1.5 2 0 1 0 .1 0M21 8a1.5 2 0 1 0 .1 0",
   more: "M5 9l7 7 7-7",
 };
 const icon = (k) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${glyphs[k]}"/></svg>`;
+// Chaque pictogramme reste lisible par sa silhouette, même sans les couleurs.
+const symbols = {
+  weapon: ["#ff976f", "M6 14 17 3l5-1-1 5-11 11Z M4 12l8 8m-9 1 5-5M2 19l3 3", "M9 15 19 5"],
+  armor: ["#72caff", "M12 2c2 2 6 3 9 3v6c0 5-6 10-9 11-3-1-9-6-9-11V5c3 0 7-1 9-3Z", "M12 6v11m-4-7h8"],
+  care: ["#ff769e", "M9 3h6m-5 0v5a7 7 0 1 0 4 0V3m-8 9h12", "M10 15h4m-2-2v4"],
+  food: [
+    "#b2e87a",
+    "M12 9c-9-6-13 6-4 12l4-1 4 1c9-6 5-18-4-12ZM12 9Q11 3 7 3m6 3q0-5 6-4-1 5-6 4Z",
+    "M7 12q-1 2 0 3",
+  ],
+  travel: ["#53e4cd", "M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0ZM12 1v3m0 16v3", "M16 8l-3 5-5 3 3-5Z"],
+  craft: ["#f3bb64", "M6 6l4-4 7 1-3 3 4 4 2-1 2 3-5 5-3-2 1-2-4-4ZM9 8l3 3-9 10-2-2Z", "M11 5l7 7"],
+  magic: ["#bd95ff", "M12 2l7 6-7 14L5 8Zm-7 6h14m-7-6L9 8l3 14 3-14-3-6M2 13l4 6m16-6-4 6", "M9 8h6"],
+  knowledge: ["#ffdf95", "M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15", "M5 9l4 .5M5 13l4 .5m6-4 4-.5"],
+  life: ["#ffab93", "M2 11 12 3l10 8M5 10v11h14V10", "M10 21v-7h4v7"],
+  companion: [
+    "#ed9cf3",
+    "M6 16q6-10 12 0c3 6-2 5-6 4-4 1-9 2-6-4ZM3 8a1.5 2 0 1 0 .1 0M9 3a1.5 2 0 1 0 .1 0M15 3a1.5 2 0 1 0 .1 0M21 8a1.5 2 0 1 0 .1 0",
+  ],
+  skill: ["#9ad2ff", "M14 2 4 14h7l-1 8 10-12h-7Z"],
+  title: ["#ffcf6e", "M3 6l5 4 4-7 4 7 5-4-2 11H5ZM5 20h14"],
+  vehicle: ["#80cdff", "M12 2 3 20l9-4 9 4Z", "M12 11v9"],
+  property: ["#ffc689", glyphs.tower],
+  cosm: ["#ec97ff", glyphs.star],
+  privilege: ["#ffe197", "M12 3 22 12 12 21 2 12Z", "M12 8l4 4-4 4-4-4Z"],
+  other: ["#aae4ff", "M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10"],
+};
+function departmentIcon(id) {
+  const [ink, shape, highlight] = symbols[id] || symbols.other;
+  return `<svg class="mk-symbol" aria-hidden="true" viewBox="0 0 24 24" style="color:${ink}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="${shape}" fill="currentColor" fill-opacity=".26"/>
+    ${highlight ? `<path d="${highlight}" stroke="#fff" stroke-opacity=".86" fill="none" stroke-width="1.35"/>` : ""}</svg>`;
+}
 const button = (a, glyph, label, attrs = "", show = false) =>
   `<button type="button" data-a="${a}" aria-label="${esc(label)}" title="${esc(label)}" ${attrs}>${icon(glyph)}${show ? `<span>${esc(label)}</span>` : ""}</button>`;
 const opt = (key, label, now) =>
@@ -134,11 +156,11 @@ function collect(app, { s, buyer, list, balance }) {
   return { shelves, b, rows, departments, subs, active, more: sorted.length > rows.length, filtered };
 }
 
-function card({ it, ref, e, price, block, reason }, focus) {
+function card({ it, ref, e, price, block, reason }, focus, editing) {
   const label = [e.n, fmtFull(price) + " " + cur(), reason].filter(Boolean).join(" · ");
   const stock = it.stock != null && it.stock !== "" ? "× " + fmtFull(it.stock) : "";
   const diff = basePrice(it) - price;
-  return `<button type="button" class="mk-tile or-item" ${game.user.isGM ? 'draggable="true"' : ""} data-b="${esc(block.id)}" data-k="${esc(it.k)}"
+  return `<button type="button" class="mk-tile or-item" ${editing ? 'draggable="true"' : ""} data-b="${esc(block.id)}" data-k="${esc(it.k)}"
     data-ref="${esc(ref)}" style="${tone(e)}" aria-label="${esc(label)}" title="${esc(label)}" aria-pressed="${focus === ref}">
     ${e.rang ? `<b class="mk-rank">${esc(e.rang)}</b>` : ""}
     ${reason || diff > 0 || stock ? `<small class="mk-badge">${esc(reason || (diff > 0 ? "−" + Math.round((100 * diff) / basePrice(it)) + " %" : stock))}</small>` : ""}
@@ -158,7 +180,7 @@ function categories(app, { departments, active }) {
           count,
           label,
         }) => `<button type="button" data-a="department" data-v="${id}" aria-pressed="${id === app.dept}">
-    ${icon(glyphs[id] ? id : "star")}<span>${esc(label)}</span><small>${fmtFull(count)}</small></button>`,
+    ${departmentIcon(id)}<span>${esc(label)}</span><small>${fmtFull(count)}</small></button>`,
       )
       .join("")}
   </nav>`;
@@ -176,19 +198,18 @@ function gallery(app, { rows, subs, more }) {
         previous = sub;
       }
     }
-    html += card(r, app.focused);
+    html += card(r, app.focused, app.editing);
   }
   return `<div class="mk-grid" data-scroll="shop">${html}${more ? button("more", "more", "Afficher la suite", "", true) : ""}</div>`;
 }
 
 function rails({ shelves, b, filtered }) {
   const active = b?.id;
-  if (shelves.length > 3) {
-    return `<select data-k="rayon" aria-label="Rayon">${shelves
-      .map(({ b, items }) => opt(b.id, b.name + (filtered ? " (" + items.length + ")" : ""), active))
-      .join("")}</select>`;
-  }
-  return shelves
+  // Les deux univers restent à portée de clic même si le MJ ajoute beaucoup de rayons.
+  const primary = shelves.filter(({ b }) => b.id === "tlh-eveil" || b.id === "tlh-medieval");
+  const direct = shelves.length > 3 ? primary : shelves;
+  const extra = shelves.filter((x) => !direct.includes(x));
+  const buttons = direct
     .map(({ b, items }) =>
       button(
         "aisle",
@@ -199,6 +220,15 @@ function rails({ shelves, b, filtered }) {
       ),
     )
     .join("");
+  if (!extra.length) return buttons;
+  const selected = extra.some(({ b }) => b.id === active);
+  const placeholder = selected ? "" : '<option disabled selected value="">Autres</option>';
+  return (
+    buttons +
+    `<select data-k="rayon" aria-label="Rayon">${placeholder}${extra
+      .map(({ b, items }) => opt(b.id, b.name + (filtered ? " (" + items.length + ")" : ""), active))
+      .join("")}</select>`
+  );
 }
 
 function menu(app, { s, a, buyer, gm, owns, list }) {
@@ -247,7 +277,7 @@ export function storefront(app, context) {
   const heading = active
     ? `<div class="mk-heading">
       <h2>${esc(active.label)} <small>${fmtFull(active.count)}</small></h2>
-      <select data-k="department" aria-label="Type d’objet">${departments.map((d) => opt(d.id, d.label + " (" + d.count + ")", app.dept)).join("")}</select>
+      <label class="mk-compact-type">${departmentIcon(active.id)}<select data-k="department" aria-label="Type d’objet">${departments.map((d) => opt(d.id, d.label + " (" + d.count + ")", app.dept)).join("")}</select></label>
       <select data-k="sub" aria-label="Sous-type d’objet">${opt("", "Tous les sous-types", app.sub)}${[...subs].map(([sub, offers]) => opt(sub, sub + " (" + offers.length + ")", app.sub)).join("")}</select>
     </div>`
     : "";
@@ -269,13 +299,7 @@ export function storefront(app, context) {
       <div class="mk-title"><span aria-hidden="true"></span><h2>Boutique<small>du Système</small></h2></div>
       <nav aria-label="Rayons">${rails(view)}</nav>
       <div class="mk-user">
-        ${
-          gm
-            ? `<select data-k="viewAs" aria-label="Voir comme"><option value="">Vue MJ</option>${myActors()
-                .map((x) => opt(x.id, x.name, buyer?.id))
-                .join("")}</select>`
-            : ""
-        }
+        ${app.viewSelector()}
         ${buyer ? gold(balance, true) : ""}
         ${owns ? button("tab", "bag", "Inventaire", 'data-v="pack"') : ""}
         ${buyer && app.shoppingAllowed ? button("cart", "cart", "Panier" + (cartN ? " · " + cartN : ""), `aria-pressed="${app.drawer === "cart"}"`, true) : ""}
@@ -303,7 +327,7 @@ export function storefront(app, context) {
 export function spotlight(app, row) {
   if (!row) return '<div class="mk-empty">Sélectionne un article pour voir sa fiche.</div>';
   const { e, it, block, price, reason } = row;
-  const gm = game.user.isGM;
+  const gm = app.editing;
   const note = [
     dealLabel(it.deal),
     it.stock != null && it.stock !== "" ? fmtFull(it.stock) + " en stock" : "",
