@@ -1,8 +1,12 @@
-# Boutique du Système · Manhwa 5.2.0
+# Boutique du Système · Manhwa 5.2.1
 
-Pour Foundry VTT 13 et Manhwa Sheet. [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Archive 5.2.0](https://github.com/blendbastien/catalogue/releases/download/v5.2.0/last-horizon-catalogue.zip) · [Notes de version](https://github.com/blendbastien/catalogue/releases/tag/v5.2.0)
+Pour Foundry VTT 13 et Manhwa Sheet. [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Archive 5.2.1](https://github.com/blendbastien/catalogue/releases/download/v5.2.1/last-horizon-catalogue.zip) · [Notes de version](https://github.com/blendbastien/catalogue/releases/tag/v5.2.1)
 
 ## Ouvrir la boutique
+
+Dans **Objets**, le bouton **Boutique** ouvre la vitrine au premier plan, y compris dans un répertoire détaché. La version 5.2.1 rétablit le clic après la reconstruction de l’en-tête et supprime les boutons en double. Les changements de droits prennent effet sans réinitialiser la recherche.
+
+Le MJ peut choisir **Onglet Objets** ou **Journal et Objets** dans **Boutons dans la barre latérale**. La mise à jour conserve le réglage existant.
 
 Appuyez sur **Maj+B** ou cliquez sur **Boutique** dans les contrôles de pions. Ce raccourci est modifiable dans Foundry. Un joueur qui possède plusieurs personnages peut changer de fiche dans le menu ☰.
 
@@ -12,7 +16,7 @@ Appuyez sur **Maj+B** ou cliquez sur **Boutique** dans les contrôles de pions. 
 4. La recherche couvre tous les rayons accessibles. Le menu de tri propose également le prix, le nom, le rang, le monde et l’époque.
 5. Ouvrez **Filtres** et sélectionnez un ou plusieurs rangs. Les lettres reprennent leur couleur historique de F à SSS ou la couleur configurée par le MJ. Les rangs cochés ont un fond plein et un trait sous la lettre.
 
-![Vue joueur des armes de l’Éveil dans la boutique](https://raw.githubusercontent.com/blendbastien/catalogue/v5.2.0/docs/boutique.webp)
+![Vue joueur des armes de l’Éveil dans la boutique](https://raw.githubusercontent.com/blendbastien/catalogue/v5.2.1/docs/boutique.webp)
 
 ## Voir la boutique comme un joueur
 

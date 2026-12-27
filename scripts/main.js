@@ -27,8 +27,8 @@ Hooks.once("init", () => {
   game.settings.register(MOD, "autoTemplates", { name: "Créer automatiquement les templates CSB de la Boutique", hint: "À l'ouverture du monde par le MJ, les templates d'objets manquants de la Boutique sont créés. Ignoré si le module Fiche Manhwa est actif (ses templates sont utilisés).", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "picPath", { name: "Pack d'icônes illustrées", hint: "Dossier (bibliothèque de fichiers / Assets Library) qui contient icons.json et les icônes des objets. Vide = icônes vectorielles par catégorie.", scope: "world", config: true, type: String, default: "", filePicker: "folder", onChange: () => loadPics() });
   game.settings.register(MOD, "season", { scope: "world", config: false, type: String, default: "" });
-  game.settings.register(MOD, "playersCanOpen", { name: "Les joueurs peuvent ouvrir la Boutique", scope: "world", config: true, type: Boolean, default: true });
-  game.settings.register(MOD, "sidebarButtons", { name: "Boutons dans la barre latérale", hint: "Ajoute un accès à la Boutique dans les onglets Objets ou Journal. Le bouton des contrôles de pions reste disponible.", scope: "world", config: true, type: String, choices: { none: "Masqués (défaut)", journal: "Onglet Journal", items: "Onglet Objets", both: "Journal et Objets" }, default: "none", onChange: () => { ui.journal?.render(); ui.items?.render(); } });
+  game.settings.register(MOD, "playersCanOpen", { name: "Les joueurs peuvent ouvrir la Boutique", scope: "world", config: true, type: Boolean, default: true, onChange: refreshSidebarButtons });
+  game.settings.register(MOD, "sidebarButtons", { name: "Boutons dans la barre latérale", hint: "Ajoute un accès à la Boutique dans les onglets Objets ou Journal. Le bouton des contrôles de pions reste disponible.", scope: "world", config: true, type: String, choices: { none: "Masqués (défaut)", journal: "Onglet Journal", items: "Onglet Objets", both: "Journal et Objets" }, default: "none", onChange: refreshSidebarButtons });
   game.settings.register(MOD, "playersCanBuy", { name: "Les joueurs peuvent acheter", hint: "Sinon seul le MJ peut créer les objets.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "chatOnBuy", { name: "Message dans le chat à chaque achat", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "stockDecrement", { name: "Décrémenter le stock à l'achat", hint: "Un article dont le stock est géré perd un exemplaire à chaque achat.", scope: "world", config: true, type: Boolean, default: true });
@@ -681,18 +681,51 @@ Hooks.on("getSceneControlButtons", controls => {
     if (group?.tools) group.tools[tool.name] = { ...tool, onChange: showShop };
   }
 });
-const sidebarBtn = (dir, html, where) => {
+function openFromDirectory(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  showShop();
+}
+function sidebarBtn(dir, html, where) {
+  const el = html ?? dir?.element;
+  const root = el instanceof HTMLElement ? el : el?.[0];
+  if (!root) return;
+  const [existing, ...duplicates] = root.querySelectorAll(".bq-cat-btn");
+  for (const duplicate of duplicates) duplicate.remove();
   const mode = game.settings.get(MOD, "sidebarButtons") || "none";
-  if (!canOpen() || (mode !== "both" && mode !== where)) return;
-  const root = html instanceof HTMLElement ? html : html[0];
-  if (root.querySelector(".bq-cat-btn")) return;
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "bq-cat-btn";
-  btn.innerHTML = '<i class="fa-solid fa-store" aria-hidden="true"></i> Boutique';
-  btn.addEventListener("click", showShop);
-  (root.querySelector(".directory-header") || root).appendChild(btn);
-};
+  if (!canOpen() || (mode !== "both" && mode !== where)) {
+    existing?.remove();
+    return;
+  }
+  const btn = existing ?? document.createElement("button");
+  if (!existing) {
+    btn.type = "button";
+    btn.className = "bq-cat-btn";
+    btn.innerHTML = '<i class="fa-solid fa-store" aria-hidden="true"></i> Boutique';
+  }
+  // Les clones du répertoire conservent le HTML mais perdent les écouteurs.
+  // La même référence de fonction ne peut être enregistrée qu'une fois par bouton.
+  btn.addEventListener("click", openFromDirectory);
+  const head = root.querySelector(".directory-header");
+  if (head) {
+    if (btn.parentElement !== head) head.append(btn);
+  } else if (!existing) {
+    const list = root.querySelector(".directory-list");
+    if (list) list.before(btn);
+    else root.prepend(btn);
+  }
+}
+function refreshSidebarButtons() {
+  // Préserver le filtre et la position des listes, y compris les fenêtres détachées.
+  for (const where of ["items", "journal"]) {
+    const main = ui[where];
+    if (!main) continue;
+    sidebarBtn(main, main.element, where);
+    for (const dir of foundry.applications.instances.values()) {
+      if (dir !== main && dir.rendered && dir.constructor === main.constructor) sidebarBtn(dir, dir.element, where);
+    }
+  }
+}
 Hooks.on("renderItemDirectory", (dir, html) => sidebarBtn(dir, html, "items"));
 Hooks.on("renderJournalDirectory", (dir, html) => sidebarBtn(dir, html, "journal"));
 

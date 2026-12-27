@@ -1,7 +1,7 @@
 /* Accès facultatif dans les répertoires Objets et Journal. */
 button.bq-cat-btn {
   display:flex; align-items:center; justify-content:center; gap:9px;
-  flex:1 0 100%; width:100%; min-height:34px; margin:4px 0; padding:5px 8px;
+  flex:none; box-sizing:border-box; width:100%; min-height:30px; margin:2px 0; padding:4px 8px;
   color:#e7f8ff; background:linear-gradient(115deg,#112c48,#0b172b 52%,#1b1f43);
   border:1px solid #4986af; border-radius:3px;
   box-shadow:inset 3px 0 #72dfff; font:700 12px/1.35 var(--font-primary,system-ui),sans-serif;
