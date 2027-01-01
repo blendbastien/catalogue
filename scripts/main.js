@@ -5,6 +5,7 @@ const { ApplicationV2 } = foundry.applications.api;
 import { C as SHOP_CORE, db as readDB, dbDirty, registerShopSettings, initShopData } from "./shop-data.js";
 import { extendCatalogue } from "./collections.js";
 import { ShopApp } from "./shop-app.js";
+import { itemProfile } from "./rpg.js";
 import { publicHTML, linkedItemData, registerSources, linkSource, pickSource, refreshSources, rpgOf } from "./sources.js";
 import { initSignal, registerSignalTab } from "./signal.js";
 
@@ -34,6 +35,7 @@ Hooks.once("init", () => {
   game.settings.register(MOD, "stockDecrement", { name: "Décrémenter le stock à l'achat", hint: "Un article dont le stock est géré perd un exemplaire à chaque achat.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "mapping", { scope: "world", config: false, type: Object, default: MAP_DEFAULT });
   game.modules.get(MOD).api = { mapping: () => foundry.utils.deepClone(game.settings.get(MOD, "mapping") || {}), currentSeason, picOf, addToCatalogue, linkSource, pickSource, refreshSources, open: openBoutique, buy: buyEntry, give: giveEntry, importCompendium, getDB, setDB, loadBase, templates, templateKeys, ensureTemplates, templateKeyFor, itemData, shop: () => import("./shop-data.js").then(m => m.shop()) , pick: o => import("./picker.js").then(m => m.pickEntries(o)), blocks: () => import("./picker.js").then(m => m.shopBlocks()),
+    itemProfile,
     /* 3.15 — pour le Gacha (qui lisait ces deux réglages directement) : les blocs tout de suite, et une clé qui change quand le Catalogue change */
     blockList: () => { try { return (game.settings.get(MOD, "shop")?.blocks || []).map(b => ({ id: b.id, name: b.name || "Bloc", ids: (b.items || []).filter(x => !x.tag && (!x.source || x.catalogId) && x.id).map(x => x.catalogId || x.id) })).filter(b => b.ids.length); } catch (e) { return []; } },
     dbKey: () => { try { return String(game.settings.get(MOD, "delta") || ""); } catch (e) { return ""; } }, icon2d: e => import("./shop-data.js").then(m => m.picOrIcon(e)?.pic || ""), visual: () => import("./shop-data.js").then(m => ({ picOrIcon: m.picOrIcon, catBg: m.catBg, tierClass: m.tierClass, rankColor: m.rankColor, rarColor: m.rarColor, entry: id => { const e = m.entry(id); return e ? foundry.utils.deepClone(e) : null; } })), signalNextDay: () => import("./signal.js").then(m => m.nextDayAll()), editShop: fn => import("./shop-data.js").then(m => m.editShop(fn)), shopData: () => import("./shop-data.js").then(m => m.shop()),

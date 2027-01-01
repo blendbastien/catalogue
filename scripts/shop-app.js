@@ -7,6 +7,7 @@ import {
   linkSource,
   pickSource,
   refreshSources,
+  openOriginal,
   openSource,
 } from "./sources.js";
 import { storefront, spotlight, batchSize } from "./market.js";
@@ -940,7 +941,7 @@ export class ShopApp extends ApplicationV2 {
         if (game.user.isGM) return refreshSources();
         return;
       case "sheet":
-        return row?.doc?.sheet?.render({ force: true });
+        return openOriginal(row?.doc);
       case "equip":
         await equip(row, ev, el);
         return this.render();

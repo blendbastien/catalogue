@@ -17,7 +17,7 @@ export function publicHTML(value) {
 }
 
 /** Résumé lisible de la fiche Manhwa. Les bonus désactivés ne comptent pas. */
-export function rpgOf(item) {
+export function rpgOf(item, { live = false } = {}) {
   const s = item?.system || {};
   const cfg = globalThis.MANHWA?.config?.() || {};
   const stats = [], passives = [], actives = [];
@@ -27,11 +27,14 @@ export function rpgOf(item) {
   if (Number(s.level) > 1) add("Niveau", s.level);
   if (Number(s.slots) > 0) add("Places", s.slots);
   if (Number(s.capacity) > 0) add("Capacité", s.capacity);
-  if (s.ammoMode !== "off" && Number(s.ammo?.max) > 0) add("Munitions", s.ammo.max);
-  if (s.cost) add("Coût", s.cost);
-  if (s.range) add("Portée", s.range);
-  if (s.execution) add("Exécution", s.execution);
-  if (s.bonusMode !== "off") {
+  // Les offres conservent leur résumé marchand. La fiche de l’objet lit le chargeur réel.
+  if (s.ammoMode !== "off" && Number(s.ammo?.max) > 0)
+    add("Munitions", live ? `${Number(s.ammo.value) || 0} / ${s.ammo.max}` : s.ammo.max);
+  const label = (list, key) => live ? list?.find(x => x.key === key)?.name || key : key;
+  if (s.cost) add("Coût", label(cfg.costs, s.cost));
+  if (s.range) add("Portée", label(cfg.ranges, s.range));
+  if (s.execution) add("Exécution", label(cfg.executions, s.execution));
+  if (s.bonusMode !== "off" && (!live || cfg.features?.itemStats !== false)) {
     const bonuses = Array.isArray(s.bonuses) && s.bonuses.length ? s.bonuses :
       Object.entries(s.stats || {}).map(([stat, value]) => ({ stat, value }));
     for (const bonus of bonuses) {
@@ -43,8 +46,23 @@ export function rpgOf(item) {
       else add(label, value);
     }
   }
-  if (s.formula) actives.push({ name: "Jet", description: String(s.formula) });
+  if (s.formula && (!live || cfg.features?.dice !== false)) actives.push({ name: "Jet", description: String(s.formula) });
   return { stats, passives, actives };
+}
+
+export const canReadItem = doc => doc?.documentName === "Item" &&
+  (game.user.isGM || doc.isOwner || doc.testUserPermission?.(game.user, "OBSERVER"));
+
+export function canEditItem(doc) {
+  return canReadItem(doc) && (game.user.isGM || doc.isOwner) && doc.sheet?.isEditable !== false;
+}
+
+/** Un raccourci d’édition doit ouvrir le formulaire, même si la lecture est la vue par défaut. */
+export function openOriginal(doc) {
+  if (!canReadItem(doc)) return;
+  const sheet = doc.sheet;
+  if (typeof sheet?.openItemView === "function" && canEditItem(doc)) return sheet.openItemView("edit");
+  return sheet?.render({ force: true });
 }
 
 const supported = doc => doc?.documentName === "Item" && !doc.parent && !doc.isEmbedded
@@ -224,7 +242,7 @@ async function revealModel(request) {
     }
   }
   if (created) ui.notifications.info(`« ${esc(doc.name)} » créé dans Objets → Boutique.`);
-  try { await doc.sheet?.render({ force: true }); }
+  try { await openOriginal(doc); }
   catch { ui.notifications.warn("Objet enregistré. Ouvre sa fiche depuis l’onglet Objets."); }
   return doc;
 }
@@ -285,7 +303,7 @@ export async function openSource(e) {
   if (!game.user.isGM) return;
   const doc = await resolve(e?.src);
   if (!doc) return ui.notifications.warn("L’objet lié est introuvable.");
-  return doc.sheet?.render(true);
+  return openOriginal(doc);
 }
 
 /* Lecture en dehors du verrou de stock, écriture sur les offres encore en

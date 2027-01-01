@@ -3,14 +3,14 @@ import { supplyArt, illustrated } from "./fournitures.js";
  * Une fiche de lecture n’écrit jamais dans le document. L’édition et les
  * emplacements d’équipement restent sous le contrôle du système de jeu. */
 import { C, MOD, esc, nrm, db, rankColor, rarColor, route, picOrIcon, cosPic, cur, fmtFull, fmtShort, levelFor, TAG_RARITY, basePrice, dealLabel } from "./shop-data.js";
-import { publicHTML, rpgOf } from "./sources.js";
+import { publicHTML, rpgOf, canReadItem as canRead, canEditItem, openOriginal } from "./sources.js";
 
 export const ic = name => `<i class="fa-solid fa-${name}" aria-hidden="true"></i>`;
 export const action = (id, icon, title, attrs = "", compact = false) =>
   `<button type="button" data-a="${id}" aria-label="${esc(title)}" ${attrs}>${icon ? ic(icon) : ""}${compact ? "" : `<span>${esc(title)}</span>`}</button>`;
 export const gold = (n, full = false) => `<span class="or-gold" aria-label="${fmtFull(n)} ${esc(cur())}">${ic("coins")}${full ? fmtFull(n) : fmtShort(n)} <small>${esc(cur())}</small></span>`;
 export const color = x => /^#[0-9a-f]{3,8}$/i.test(x || "") ? x : "#b7c7da";
-export const tone = e => `--rare:${color(e.tint || rarColor(e.rar))};--rank:${color(rankColor(e.rang))}`;
+export const tone = e => `--rare:${color(e.tint || rarColor(e.rar))};--rank:${color(e.rankTint || rankColor(e.rang))}`;
 const tagType = t => TAG_RARITY[t?.rarity || 0] || TAG_RARITY[0];
 export const tagEntry = t => t && ({ n: t.name, desc: t.desc, rar: tagType(t)[0], tint: t.color || tagType(t)[1], privilege: t, cat: "Privilège" });
 const type = e => e.kind || db().types?.find(t => t.id === e.t)?.name || e.t || "";
@@ -20,7 +20,6 @@ const plain = html => {
   return box.content.textContent.trim();
 };
 const byKey = (list, key) => list?.find(x => x.key === key)?.name || key || "";
-const canRead = doc => doc?.documentName === "Item" && (game.user.isGM || doc.isOwner || doc.testUserPermission?.(game.user, "OBSERVER"));
 
 /** Les objets Foundry gardent leur illustration. Les familles sans image
  * utilisent la planche d'illustrations, puis les icônes du module. */
@@ -109,7 +108,7 @@ const attribute = (name, value, icon) => value ? `<section class="or-attr"><stro
 
 export function profile(row, s, editing = false) {
   const {e, doc, it} = row;
-  const rpg = doc ? rpgOf(doc) : e.rpg;
+  const rpg = doc ? rpgOf(doc, { live: true }) : e.rpg;
   const desc = doc ? plain(doc.system.description) : e.desc;
   const lore = doc ? plain(doc.system.lore) : e.lore;
   const cond = doc ? plain(doc.system.condition) : e.cond;
@@ -123,14 +122,14 @@ export function profile(row, s, editing = false) {
     ${desc ? `<p class="or-description">${esc(desc)}</p>` : ""}
     ${stats ? `<dl class="or-stats">${stats}</dl>` : ""}
     ${effects(rpg?.passives,"Passif","infinity")}${effects(rpg?.actives,"Actif","bolt")}
-    ${attribute("Évolution",e.evo || doc?.system?.extra?.evolution,"arrow-trend-up")}
+    ${attribute("Évolution",e.evo || (doc && plain(doc.system.extra?.evolution)),"arrow-trend-up")}
     ${attribute("Condition",cond,"lock-open")}
     ${e.privilege ? "<p>Débloque les rayons qui exigent cette étiquette.</p>" : ""}
     ${lore ? `<p class="or-lore">${esc(lore)}</p>` : ""}
     <dl class="or-facts">
       ${fact("Origine",e.origin)}${fact("Époque",e.epoch)}${fact("Élément",e.elem)}${fact("Saison",e.season)}
       ${fact("Fabricant",e.brand)}${fact("Niveau",e.lv)}${fact("Places",e.bag?.places)}${fact("Lot",e._unit)}
-      ${doc ? fact("Quantité",e.quantity) + fact("Valeur",fmtFull(e.price) + " " + cur()) : ""}
+      ${doc ? fact("Quantité",e.quantity) + fact("Valeur",Number(e.price).toLocaleString("fr-FR") + " " + cur()) : ""}
       ${lv ? fact("Niveau du rayon",s.levels[lv-1]?.n || "Hors niveaux") : ""}
       ${it ? fact("Stock",it.restock ? "En réapprovisionnement" : it.stock != null && it.stock !== "" ? fmtFull(it.stock) : "Illimité")
         + fact("Limite",Number(it.limit) ? `${row.used || 0} / ${it.limit} par personnage` : "")
@@ -140,21 +139,31 @@ export function profile(row, s, editing = false) {
   </div>`;
 }
 
-async function showDocument(doc) {
-  if (!canRead(doc)) return;
-  await C.getDBAsync();
+/** HTML synchrone pour la fiche native. Aucun chargement de la base ni dialogue. */
+export function itemProfile(doc) {
+  if (!canRead(doc)) return "";
   const cfg = globalThis.MANHWA?.config?.() || {};
   const paths = globalThis.MANHWA?.categoryPath?.(doc.system.category) || [];
   const s = doc.system;
-  const e = { id: doc.flags?.[MOD]?.id, n: doc.name, img: doc.img, kind: paths[0], cat: paths.slice(1).join(" / "), rang: byKey(cfg.ranks,s.rank),
+  const e = { rankTint: cfg.ranks?.find(x => x.key === s.rank)?.color, tint: cfg.rarities?.find(x => x.key === s.rarity)?.color,
+    id: doc.flags?.[MOD]?.id, n: doc.name, img: doc.img, kind: paths[0] || "Objet", cat: paths.slice(1).join(" / "), rang: byKey(cfg.ranks,s.rank),
     rar: byKey(cfg.rarities,s.rarity), price: Number(s.value) || 0, quantity: s.quantity ?? 1, elem: byKey(cfg.elements,s.element),
     origin: String(byKey(cfg.origins,s.origin)).split("|").pop(), brand: s.manufacturer };
+  return profile({ doc, e }, {});
+}
+
+async function showDocument(doc) {
+  if (!canRead(doc)) return;
+  if (typeof doc.sheet?.openItemView === "function") return doc.sheet.openItemView("read");
+  await C.getDBAsync();
+  const content = itemProfile(doc);
+  if (!content) return;
   const result = await foundry.applications.api.DialogV2.wait({
     classes: ["or-reader"], window: { title: "Fiche RPG", icon: "fa-solid fa-book-open" }, position: { width: 435 },
-    content: profile({ doc, e }, {}), rejectClose: false,
+    content, rejectClose: false,
     buttons: [{ action: "close", label: "Fermer", default: true }, { action: "edit", label: "Fiche d’origine", icon: "fa-solid fa-book" }]
   });
-  if (result === "edit" && canRead(doc)) doc.sheet?.render({ force: true });
+  if (result === "edit") return openOriginal(doc);
 }
 
 function directoryItem(li) {
@@ -169,8 +178,16 @@ async function sell(doc) {
 }
 Hooks.on("getItemContextOptions", (app, opts) => {
   if (game.system.id !== "manhwa-sheet") return;
-  opts.push({ name: "Voir la fiche RPG", icon: ic("book-open"), condition: li => canRead(directoryItem(li)),
+  const native = doc => typeof doc?.sheet?.openItemView === "function";
+  opts.push({ name: "Voir la fiche RPG", icon: ic("book-open"), condition: li => {
+    const doc = directoryItem(li);
+    return canRead(doc) && !native(doc);
+  },
     callback: li => showDocument(directoryItem(li)) });
+  if (globalThis.MANHWA?.itemReader) opts.push({ name: "Modifier l’objet", icon: ic("pen"), condition: li => {
+    const doc = directoryItem(li);
+    return canEditItem(doc) && native(doc);
+  }, callback: li => openOriginal(directoryItem(li)) });
   if (game.user.isGM) opts.push({ name: "Mettre en vente", icon: ic("store"), callback: li => sell(directoryItem(li)) });
 });
 Hooks.on("getHeaderControlsApplicationV2", (app, controls) => {
@@ -181,6 +198,6 @@ Hooks.on("getHeaderControlsApplicationV2", (app, controls) => {
     app.options.actions[key] = fn;
     controls.push({ icon: "fa-solid fa-" + icon, label, action: key, onClick: fn, visible: true });
   };
-  add("lhRpgRead", "Voir la fiche RPG", "book-open", () => showDocument(doc));
+  if (typeof app.openItemView !== "function") add("lhRpgRead", "Voir la fiche RPG", "book-open", () => showDocument(doc));
   if (game.user.isGM && !doc.parent) add("lhRpgSell", "Mettre en vente", "store", () => sell(doc));
 });

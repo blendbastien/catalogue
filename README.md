@@ -1,6 +1,10 @@
-# Boutique du Système · Manhwa 5.2.1
+# Boutique du Système · Manhwa 5.3.0
 
-Pour Foundry VTT 13 et Manhwa Sheet. [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Archive 5.2.1](https://github.com/blendbastien/catalogue/releases/download/v5.2.1/last-horizon-catalogue.zip) · [Notes de version](https://github.com/blendbastien/catalogue/releases/tag/v5.2.1)
+Pour Foundry VTT 13 et Manhwa Sheet. [Manifeste Forge](https://github.com/blendbastien/catalogue/releases/latest/download/module.json) · [Archive 5.3.0](https://github.com/blendbastien/catalogue/releases/download/v5.3.0/last-horizon-catalogue.zip) · [Notes de version](https://github.com/blendbastien/catalogue/releases/tag/v5.3.0)
+
+## Fiche RPG des objets
+
+Avec **Fiche Manhwa 1.84.0**, ouvrir un objet affiche sa fiche RPG. La Boutique fournit la même illustration et le même profil que son inventaire, directement dans la fenêtre de l’objet. **Modifier** et le crayon ouvrent le formulaire selon vos droits. Le menu contextuel propose **Modifier l’objet** aux personnes autorisées. Les anciennes fiches gardent leur accès **Voir la fiche RPG**.
 
 ## Ouvrir la boutique
 
@@ -16,7 +20,7 @@ Appuyez sur **Maj+B** ou cliquez sur **Boutique** dans les contrôles de pions. 
 4. La recherche couvre tous les rayons accessibles. Le menu de tri propose également le prix, le nom, le rang, le monde et l’époque.
 5. Ouvrez **Filtres** et sélectionnez un ou plusieurs rangs. Les lettres reprennent leur couleur historique de F à SSS ou la couleur configurée par le MJ. Les rangs cochés ont un fond plein et un trait sous la lettre.
 
-![Vue joueur des armes de l’Éveil dans la boutique](https://raw.githubusercontent.com/blendbastien/catalogue/v5.2.1/docs/boutique.webp)
+![Vue joueur des armes de l’Éveil dans la boutique](https://raw.githubusercontent.com/blendbastien/catalogue/v5.3.0/docs/boutique.webp)
 
 ## Voir la boutique comme un joueur
 
